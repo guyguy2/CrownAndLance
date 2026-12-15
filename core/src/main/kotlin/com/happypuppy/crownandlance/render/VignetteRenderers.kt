@@ -1,0 +1,550 @@
+package com.happypuppy.crownandlance.render
+
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.g2d.BitmapFont
+import com.badlogic.gdx.graphics.g2d.GlyphLayout
+import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer
+import com.happypuppy.crownandlance.sim.DuelHeight
+import com.happypuppy.crownandlance.sim.EnemyBehavior
+import com.happypuppy.crownandlance.sim.JoustEngine
+import com.happypuppy.crownandlance.sim.JoustHitZone
+import com.happypuppy.crownandlance.sim.JoustSubPhase
+import com.happypuppy.crownandlance.sim.RaidEngine
+import com.happypuppy.crownandlance.sim.RaidStage
+import com.happypuppy.crownandlance.sim.SiegeAmmoType
+import com.happypuppy.crownandlance.sim.SiegeEngine
+import com.happypuppy.crownandlance.ui.GameUiPalette
+import com.happypuppy.crownandlance.ui.GameUiPrimitives
+import com.happypuppy.crownandlance.ui.HitRect
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+class VignetteRenderers(
+    private val sprites: CrownSprites,
+    private val fontScaleFactor: Float,
+) {
+    private val layout = GlyphLayout()
+    private val scratchColor = Color()
+    private val sulfurColor = Color(0.95f, 0.85f, 0.25f, 1f)
+
+    // Pooled trail particles (zero per-frame allocation)
+    private val trailX = FloatArray(MAX_TRAIL)
+    private val trailY = FloatArray(MAX_TRAIL)
+    private val trailAlpha = FloatArray(MAX_TRAIL)
+    private var trailHead = 0
+
+    fun drawCoverBackdrop(
+        batch: SpriteBatch,
+        tex: Texture,
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
+        tint: Float = 0.90f,
+    ) {
+        val scale = max(worldW / tex.width.toFloat(), worldH / tex.height.toFloat())
+        val drawW = tex.width * scale
+        val drawH = tex.height * scale
+        batch.color = scratchColor.set(tint, tint, tint, 1f)
+        batch.draw(
+            tex,
+            leftX + (worldW - drawW) * 0.5f,
+            bottomY + (worldH - drawH) * 0.5f,
+            drawW,
+            drawH,
+        )
+        batch.color = Color.WHITE
+    }
+
+    fun renderJoust(
+        batch: SpriteBatch,
+        shapes: ShapeRenderer,
+        font: BitmapFont,
+        engine: JoustEngine,
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
+        spurRect: HitRect,
+        strikeRect: HitRect,
+        aimBox: HitRect,
+    ) {
+        batch.begin()
+        drawCoverBackdrop(batch, sprites.bgJoustLists, leftX, bottomY, worldW, worldH, 0.88f)
+        batch.end()
+
+        // Ground shadow strip & tilt barrier highlight
+        GameUiPrimitives.enableAlphaBlend()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        shapes.color = Color(0.04f, 0.06f, 0.11f, 0.45f)
+        shapes.rect(leftX, bottomY, worldW, 130f)
+
+        if (engine.subPhase == JoustSubPhase.CHARGE) {
+            // Draw charging knights converging
+            shapes.end()
+            val close = 1f - engine.distanceNormalized
+            val playerX = 110f + close * 230f
+            val rivalX = 720f - close * 230f
+            val bounce = sin(engine.roundElapsed * 18f) * 4f
+            batch.begin()
+            batch.draw(sprites.joustKnightPlayer, playerX, 175f + bounce, 148f, 148f)
+            batch.draw(sprites.joustKnightRival, rivalX, 175f - bounce, 148f, 148f)
+            batch.end()
+        } else {
+            // Aiming / Impact close-up target silhouette on right/center arena
+            val cx = aimBox.x + aimBox.w * 0.5f
+            val cy = aimBox.y + aimBox.h * 0.5f
+            // Impact timing ring
+            if (engine.impactRingActive) {
+                shapes.color = Color(0.961f, 0.620f, 0.043f, 0.35f)
+                shapes.circle(cx, cy, 118f)
+                shapes.color = GameUiPalette.ROYAL_GOLD
+                shapes.circle(cx, cy, 98f)
+                shapes.color = Color(0.067f, 0.094f, 0.173f, 0.72f)
+                shapes.circle(cx, cy, 90f)
+            } else {
+                shapes.color = Color(0.067f, 0.094f, 0.173f, 0.55f)
+                shapes.circle(cx, cy, 102f)
+            }
+            shapes.end()
+
+            val scaleTarget = 1.0f + (1f - engine.distanceNormalized) * 0.25f
+            batch.begin()
+            batch.draw(
+                sprites.joustTargetShield,
+                cx + JoustEngine.SHIELD_CENTER_X * 1.1f - 52f * scaleTarget,
+                cy + JoustEngine.SHIELD_CENTER_Y * 1.1f - 52f * scaleTarget,
+                104f * scaleTarget,
+                104f * scaleTarget,
+            )
+            batch.draw(
+                sprites.joustTargetHelm,
+                cx + JoustEngine.HELM_CENTER_X * 1.1f - 38f * scaleTarget,
+                cy + JoustEngine.HELM_CENTER_Y * 1.1f - 36f * scaleTarget,
+                76f * scaleTarget,
+                76f * scaleTarget,
+            )
+
+            val rx = cx + engine.effectiveX * 1.1f
+            val ry = cy + engine.effectiveY * 1.1f
+            batch.draw(sprites.joustLanceFirstPerson, rx - 95f, ry - 95f, 106f, 106f)
+            if (engine.lastRoundSummary?.playerZone == JoustHitZone.SHIELD_BOSS ||
+                engine.lastRoundSummary?.unhorsedVictory == true
+            ) {
+                batch.draw(sprites.joustShatterSplinters, cx - 44f, cy - 32f, 88f, 88f)
+            }
+            batch.end()
+
+            // Crisp reticule crosshair
+            GameUiPrimitives.enableAlphaBlend()
+            shapes.begin(ShapeRenderer.ShapeType.Filled)
+            val rx2 = cx + engine.effectiveX * 1.1f
+            val ry2 = cy + engine.effectiveY * 1.1f
+            shapes.color = if (engine.impactRingActive) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
+            shapes.rectLine(rx2 - 14f, ry2, rx2 + 14f, ry2, 3f)
+            shapes.rectLine(rx2, ry2 - 14f, rx2, ry2 + 14f, 3f)
+            shapes.circle(rx2, ry2, 5f)
+            shapes.end()
+        }
+
+        // Joust Bottom Controls (SPUR + STRIKE + Momentum Bar)
+        GameUiPrimitives.enableAlphaBlend()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        val spurFill = if (engine.spurPulseActive) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.SURFACE_ELEVATED
+        val spurBorder = if (engine.spurPulseActive) GameUiPalette.ROYAL_GOLD else GameUiPalette.BORDER_SUBTLE
+        GameUiPrimitives.drawButton(shapes, spurRect, spurFill, spurBorder, 16f)
+
+        val strikeActive = engine.subPhase == JoustSubPhase.AIM_IMPACT
+        val strikeFill = when {
+            strikeActive && engine.impactRingActive -> GameUiPalette.ROYAL_GOLD
+            strikeActive -> GameUiPalette.ACCENT_PRIMARY
+            else -> GameUiPalette.SURFACE_CARD
+        }
+        GameUiPrimitives.drawButton(shapes, strikeRect, strikeFill, GameUiPalette.BORDER_SUBTLE, 14f)
+
+        // Momentum meter
+        val meterX = 240f
+        val meterY = 48f
+        GameUiPrimitives.drawCard(shapes, HitRect(meterX, meterY, 360f, 34f), radius = 10f)
+        val fillRatio = ((engine.chargeMomentum - 1f) / (JoustEngine.MAX_MOMENTUM - 1f)).coerceIn(0f, 1f)
+        shapes.color = if (engine.spurPulseActive) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
+        shapes.rect(meterX + 8f, meterY + 8f, 344f * (0.15f + fillRatio * 0.85f), 18f)
+        shapes.end()
+
+        batch.begin()
+        batch.draw(sprites.joustSpurEmblem, spurRect.x + 14f, spurRect.y + 18f, 48f, 48f)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "SPUR",
+            spurRect.x + spurRect.w * 0.5f, spurRect.y + 12f,
+            fontScaleFactor * 0.65f, GameUiPalette.TEXT_PRIMARY,
+        )
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout,
+            if (engine.impactRingActive) "STRIKE!" else "STRIKE",
+            strikeRect.x + strikeRect.w * 0.5f, strikeRect.y + strikeRect.h * 0.5f,
+            fontScaleFactor * 0.82f,
+            if (strikeActive && engine.impactRingActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+        )
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout,
+            "TILT ${engine.roundNumber}/3  |  SCORE ${engine.playerScore} - ${engine.rivalScore}  |  MOMENTUM ${"%.2f".format(engine.chargeMomentum)}x",
+            420f, 102f, fontScaleFactor * 0.72f, GameUiPalette.TEXT_PRIMARY,
+        )
+        val hintText = when (engine.subPhase) {
+            JoustSubPhase.CHARGE -> if (engine.spurPulseActive) "TAP SPUR NOW!" else "Match the beat to build lance speed"
+            JoustSubPhase.AIM_IMPACT -> if (engine.impactRingActive) "GOLDEN RING - TAP STRIKE!" else "Drag reticule onto Helm or Shield"
+            else -> engine.lastRoundSummary?.message ?: ""
+        }
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, hintText,
+            420f, 30f, fontScaleFactor * 0.68f, GameUiPalette.ACCENT_WARN,
+        )
+        batch.end()
+    }
+
+    fun renderRaid(
+        batch: SpriteBatch,
+        shapes: ShapeRenderer,
+        font: BitmapFont,
+        engine: RaidEngine,
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
+        retreatRect: HitRect,
+        guardRect: HitRect,
+        advanceRect: HitRect,
+        swipePadRect: HitRect,
+        escapeRect: HitRect,
+        chestRects: List<HitRect>,
+        nobleRect: HitRect,
+    ) {
+        batch.begin()
+        drawCoverBackdrop(batch, sprites.bgRaidHall, leftX, bottomY, worldW, worldH, 0.86f)
+        batch.end()
+
+        val floorY = 148f
+        fun simToWorldX(sx: Float): Float = 140f + (sx / RaidEngine.CORRIDOR_WIDTH) * 680f
+
+        if (engine.stage == RaidStage.CORRIDOR_DUEL) {
+            val heroWx = simToWorldX(engine.heroX)
+            val enemy = engine.currentEnemy
+            val enemyWx = if (enemy != null) simToWorldX(enemy.x) else 650f
+
+            // Telegraph & Riposte halo
+            GameUiPrimitives.enableAlphaBlend()
+            shapes.begin(ShapeRenderer.ShapeType.Filled)
+            if (engine.riposteWindowTimer > 0f) {
+                shapes.color = Color(0.133f, 0.827f, 0.933f, 0.35f)
+                shapes.circle(heroWx + 55f, floorY + 75f, 56f)
+            }
+            if (enemy != null && enemy.behavior == EnemyBehavior.TELEGRAPH) {
+                val teleY = when (enemy.telegraphHeight) {
+                    DuelHeight.HIGH -> floorY + 120f
+                    DuelHeight.MID -> floorY + 75f
+                    DuelHeight.LOW -> floorY + 34f
+                }
+                shapes.color = GameUiPalette.ACCENT_DANGER
+                shapes.circle(enemyWx - 20f, teleY, 20f)
+                shapes.color = GameUiPalette.ROYAL_GOLD
+                shapes.circle(enemyWx - 20f, teleY, 10f)
+            }
+            shapes.end()
+
+            val heroTex = when {
+                engine.heroSlashTimer > 0f -> sprites.raidHeroSlash
+                engine.isGuarding -> sprites.raidHeroParry
+                else -> sprites.raidHeroIdle
+            }
+            batch.begin()
+            batch.draw(heroTex, heroWx - 56f, floorY, 132f, 144f)
+            if (enemy != null) {
+                val eTex = if (enemy.isBaronChampion) sprites.raidBaronStance else sprites.raidGuardStance
+                batch.draw(eTex, enemyWx - 56f, floorY, 132f, 144f)
+                if (enemy.behavior == EnemyBehavior.TELEGRAPH) {
+                    GameUiPrimitives.drawCenteredText(
+                        batch, font, layout,
+                        "PARRY ${enemy.telegraphHeight.name}!",
+                        enemyWx, floorY + 165f, fontScaleFactor * 0.78f, GameUiPalette.ACCENT_DANGER,
+                    )
+                }
+            }
+            batch.end()
+        } else if (engine.stage == RaidStage.VAULT_LOOTING) {
+            batch.begin()
+            engine.chests.forEachIndexed { idx, chest ->
+                val rect = chestRects[idx]
+                val tex = if (chest.opened) sprites.raidChestOpen else sprites.raidChestClosed
+                batch.draw(tex, rect.x, rect.y, rect.w, rect.h)
+            }
+            if (!engine.captiveNobleRescued) {
+                batch.draw(sprites.raidCaptiveNoble, nobleRect.x, nobleRect.y, nobleRect.w, nobleRect.h)
+            }
+            batch.end()
+        }
+
+        // HUD Meters + Touch Deck
+        GameUiPrimitives.enableAlphaBlend()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        // Hero HP & Stamina
+        GameUiPrimitives.drawCard(shapes, HitRect(24f, 410f, 230f, 62f), radius = 10f)
+        shapes.color = GameUiPalette.ACCENT_DANGER
+        shapes.rect(34f, 434f, 210f * (engine.heroHp / 100f), 11f)
+        shapes.color = GameUiPalette.ACCENT_SUCCESS
+        shapes.rect(34f, 418f, 210f * (engine.heroStamina / 100f), 10f)
+
+        // Alarm Bell Progress
+        GameUiPrimitives.drawCard(shapes, HitRect(330f, 418f, 300f, 48f), radius = 10f)
+        shapes.color = if (engine.alarmProgress > 0.75f) GameUiPalette.ACCENT_DANGER else GameUiPalette.ACCENT_WARN
+        shapes.rect(340f, 426f, 280f * engine.alarmProgress, 12f)
+
+        // Enemy HP
+        val enemy = engine.currentEnemy
+        if (enemy != null) {
+            GameUiPrimitives.drawCard(shapes, HitRect(706f, 410f, 230f, 62f), radius = 10f)
+            shapes.color = GameUiPalette.ACCENT_WARN
+            shapes.rect(716f, 430f, 210f * (enemy.hp.toFloat() / enemy.maxHp), 12f)
+        }
+
+        // Bottom controls
+        GameUiPrimitives.drawButton(shapes, retreatRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE)
+        GameUiPrimitives.drawButton(
+            shapes, guardRect,
+            if (engine.isGuarding) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED,
+            GameUiPalette.BORDER_SUBTLE,
+        )
+        GameUiPrimitives.drawButton(shapes, advanceRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE)
+
+        if (engine.stage == RaidStage.CORRIDOR_DUEL) {
+            GameUiPrimitives.drawCard(shapes, swipePadRect, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_PRIMARY, 16f)
+        } else if (engine.stage == RaidStage.VAULT_LOOTING) {
+            GameUiPrimitives.drawButton(shapes, escapeRect, GameUiPalette.ACCENT_SUCCESS, GameUiPalette.TEXT_PRIMARY)
+        }
+        shapes.end()
+
+        batch.begin()
+        GameUiPrimitives.drawLeftText(batch, font, layout, "HP ${engine.heroHp}", 34f, 458f, fontScaleFactor * 0.56f)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout,
+            "BELL ALARM: ${(engine.alarmLimitSeconds - engine.alarmElapsed).toInt().coerceAtLeast(0)}s  |  LOOT: ${engine.goldLooted}g",
+            480f, 452f, fontScaleFactor * 0.62f, GameUiPalette.TEXT_PRIMARY,
+        )
+        if (enemy != null) {
+            GameUiPrimitives.drawLeftText(batch, font, layout, "${enemy.name}: ${enemy.hp}", 716f, 456f, fontScaleFactor * 0.56f)
+        }
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "<- RETREAT", retreatRect.x + retreatRect.w * 0.5f, retreatRect.y + retreatRect.h * 0.5f, fontScaleFactor * 0.60f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "GUARD", guardRect.x + guardRect.w * 0.5f, guardRect.y + guardRect.h * 0.5f, fontScaleFactor * 0.62f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "ADVANCE ->", advanceRect.x + advanceRect.w * 0.5f, advanceRect.y + advanceRect.h * 0.5f, fontScaleFactor * 0.60f)
+        if (engine.stage == RaidStage.CORRIDOR_DUEL) {
+            GameUiPrimitives.drawCenteredText(
+                batch, font, layout,
+                "SWIPE HIGH / MID / LOW\nto Slash or Parry",
+                swipePadRect.x + swipePadRect.w * 0.5f,
+                swipePadRect.y + swipePadRect.h * 0.5f,
+                fontScaleFactor * 0.64f,
+                GameUiPalette.ACCENT_PRIMARY,
+            )
+        } else if (engine.stage == RaidStage.VAULT_LOOTING) {
+            GameUiPrimitives.drawCenteredText(
+                batch, font, layout,
+                "ESCAPE GATE",
+                escapeRect.x + escapeRect.w * 0.5f,
+                escapeRect.y + escapeRect.h * 0.5f,
+                fontScaleFactor * 0.72f,
+                GameUiPalette.BG_CANVAS,
+            )
+            if (!engine.captiveNobleRescued) {
+                GameUiPrimitives.drawCenteredText(
+                    batch, font, layout, "TAP TO FREE",
+                    nobleRect.x + nobleRect.w * 0.5f, nobleRect.y - 10f,
+                    fontScaleFactor * 0.56f, GameUiPalette.ACCENT_SUCCESS,
+                )
+            }
+        }
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, engine.lastCombatFeedback,
+            480f, 392f, fontScaleFactor * 0.72f, GameUiPalette.ROYAL_GOLD,
+        )
+        batch.end()
+    }
+
+    fun renderSiege(
+        batch: SpriteBatch,
+        shapes: ShapeRenderer,
+        font: BitmapFont,
+        engine: SiegeEngine,
+        dt: Float,
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
+        looseRect: HitRect,
+        angleMinus: HitRect,
+        anglePlus: HitRect,
+        powerMinus: HitRect,
+        powerPlus: HitRect,
+        ammoRects: List<HitRect>,
+    ) {
+        batch.begin()
+        drawCoverBackdrop(batch, sprites.bgSiegeField, leftX, bottomY, worldW, worldH, 0.88f)
+        batch.end()
+
+        // Ground strip + Short aiming stub + Ghost dot + Trail
+        GameUiPrimitives.enableAlphaBlend()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        shapes.color = Color(0.08f, 0.12f, 0.14f, 0.68f)
+        shapes.rect(leftX, bottomY, worldW, SiegeEngine.GROUND_Y - bottomY)
+
+        // Short 0.45s aiming stub (never gives away full target path)
+        val rad = Math.toRadians(engine.aimAngleDeg.toDouble()).toFloat()
+        val spd = 290f + engine.aimPower * 4.2f
+        val vx0 = cos(rad) * spd
+        val vy0 = sin(rad) * spd
+        shapes.color = Color(0.133f, 0.827f, 0.933f, 0.78f)
+        for (i in 1..6) {
+            val t = i * 0.065f
+            val sx = SiegeEngine.CATAPULT_X + vx0 * t
+            val sy = SiegeEngine.CATAPULT_Y + vy0 * t - 0.5f * SiegeEngine.GRAVITY * t * t
+            shapes.circle(sx, sy, 3.5f)
+        }
+
+        // Previous shot ghost dot
+        val gx = engine.lastShotGhostX
+        val gy = engine.lastShotGhostY
+        if (gx != null && gy != null) {
+            shapes.color = Color(0.961f, 0.620f, 0.043f, 0.72f)
+            shapes.circle(gx, gy, 7f)
+        }
+
+        // Active projectile trail update
+        val p = engine.projectile
+        if (p != null && p.active) {
+            trailX[trailHead] = p.x
+            trailY[trailHead] = p.y
+            trailAlpha[trailHead] = 0.85f
+            trailHead = (trailHead + 1) % MAX_TRAIL
+        }
+        for (i in 0 until MAX_TRAIL) {
+            if (trailAlpha[i] > 0.02f) {
+                shapes.color = Color(0.95f, 0.75f, 0.35f, trailAlpha[i])
+                shapes.circle(trailX[i], trailY[i], 4f * trailAlpha[i])
+                trailAlpha[i] = (trailAlpha[i] - dt * 1.4f).coerceAtLeast(0f)
+            }
+        }
+        shapes.end()
+
+        // Catapult + Keep + Projectile sprites
+        batch.begin()
+        val armAngle = (engine.aimAngleDeg - 45f) * 0.5f
+        batch.draw(
+            sprites.siegeCatapultArm,
+            SiegeEngine.CATAPULT_X - 42f, SiegeEngine.GROUND_Y + 24f,
+            42f, 20f, 84f, 84f, 1f, 1f, armAngle,
+            0, 0, sprites.siegeCatapultArm.width, sprites.siegeCatapultArm.height,
+            false, false,
+        )
+        batch.draw(sprites.siegeCatapultFrame, SiegeEngine.CATAPULT_X - 64f, SiegeEngine.GROUND_Y, 128f, 118f)
+
+        val keepTex = if (engine.isKeepBreached) sprites.siegeKeepBreached else sprites.siegeKeepIntact
+        batch.draw(keepTex, SiegeEngine.CASTLE_OUTER_WALL_X, SiegeEngine.GROUND_Y, 224f, 220f)
+
+        if (p != null && p.active) {
+            val pTex = if (p.ammoType == SiegeAmmoType.FIRE_POT) sprites.projFirepot else sprites.projBoulder
+            batch.color = if (p.ammoType == SiegeAmmoType.MORALE_VOLLEY) sulfurColor else Color.WHITE
+            batch.draw(pTex, p.x - 14f, p.y - 14f, 28f, 28f)
+            batch.color = Color.WHITE
+        }
+        batch.end()
+
+        // Castle HP Bars + Wind Banner + Bottom Siege Controls
+        GameUiPrimitives.enableAlphaBlend()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        // Top Castle integrity card
+        GameUiPrimitives.drawCard(shapes, HitRect(590f, 388f, 344f, 86f), radius = 12f)
+        shapes.color = GameUiPalette.ACCENT_PRIMARY
+        shapes.rect(604f, 444f, 145f * (engine.outerWallHp / 100f), 10f)
+        shapes.color = GameUiPalette.ACCENT_WARN
+        shapes.rect(774f, 444f, 145f * (engine.gatehouseHp / 100f), 10f)
+        shapes.color = GameUiPalette.ACCENT_SUCCESS
+        shapes.rect(604f, 404f, 145f * (engine.battlementHp / 80f), 10f)
+        shapes.color = GameUiPalette.ACCENT_DANGER
+        shapes.rect(774f, 404f, 145f * (engine.garrisonMorale / 100f), 10f)
+
+        // Wind Banner
+        GameUiPrimitives.drawCard(shapes, HitRect(360f, 434f, 200f, 40f), radius = 10f)
+
+        // Bottom Controls
+        SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
+            val selected = engine.selectedAmmo == ammo
+            GameUiPrimitives.drawButton(
+                shapes,
+                ammoRects[idx],
+                if (selected) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_CARD,
+                if (selected) GameUiPalette.ROYAL_GOLD else GameUiPalette.BORDER_SUBTLE,
+                10f,
+            )
+        }
+        GameUiPrimitives.drawButton(shapes, angleMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
+        GameUiPrimitives.drawButton(shapes, anglePlus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
+        GameUiPrimitives.drawButton(shapes, powerMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
+        GameUiPrimitives.drawButton(shapes, powerPlus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
+
+        val canFire = engine.projectile?.active != true && engine.ammoRemaining > 0
+        GameUiPrimitives.drawButton(
+            shapes,
+            looseRect,
+            if (canFire) GameUiPalette.ROYAL_GOLD else GameUiPalette.SURFACE_CARD,
+            GameUiPalette.TEXT_PRIMARY,
+            12f,
+        )
+        shapes.end()
+
+        batch.begin()
+        GameUiPrimitives.drawLeftText(batch, font, layout, "WALL ${engine.outerWallHp}%", 604f, 462f, fontScaleFactor * 0.50f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "GATE ${engine.gatehouseHp}%", 774f, 462f, fontScaleFactor * 0.50f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "TOWER ${engine.battlementHp}", 604f, 422f, fontScaleFactor * 0.50f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "MORALE ${engine.garrisonMorale}%", 774f, 422f, fontScaleFactor * 0.50f)
+
+        val windDir = when {
+            engine.wind > 0.5f -> "WIND -> +${engine.wind.toInt()}"
+            engine.wind < -0.5f -> "WIND <- ${engine.wind.toInt()}"
+            else -> "WIND: CALM"
+        }
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "$windDir  |  AMMO ${engine.ammoRemaining}", 460f, 454f, fontScaleFactor * 0.56f, GameUiPalette.ACCENT_PRIMARY)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, engine.lastImpactMessage, 320f, 404f, fontScaleFactor * 0.64f, GameUiPalette.ROYAL_GOLD)
+
+        SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
+            val r = ammoRects[idx]
+            val cost = if (ammo.goldCost > 0) " (${ammo.goldCost}g)" else ""
+            val shortName = when (ammo) {
+                SiegeAmmoType.BOULDER -> "BOULDER"
+                SiegeAmmoType.FIRE_POT -> "FIRE POT$cost"
+                SiegeAmmoType.MORALE_VOLLEY -> "MORALE$cost"
+            }
+            GameUiPrimitives.drawCenteredText(batch, font, layout, shortName, r.x + r.w * 0.5f, r.y + r.h * 0.5f, fontScaleFactor * 0.54f)
+        }
+
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "-1", angleMinus.x + angleMinus.w * 0.5f, angleMinus.y + angleMinus.h * 0.5f, fontScaleFactor * 0.62f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "ANG ${engine.aimAngleDeg.toInt()}", (angleMinus.x + anglePlus.x + anglePlus.w) * 0.5f, angleMinus.y + angleMinus.h + 12f, fontScaleFactor * 0.54f, GameUiPalette.TEXT_SECONDARY)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1", anglePlus.x + anglePlus.w * 0.5f, anglePlus.y + anglePlus.h * 0.5f, fontScaleFactor * 0.62f)
+
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "-5", powerMinus.x + powerMinus.w * 0.5f, powerMinus.y + powerMinus.h * 0.5f, fontScaleFactor * 0.62f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "PWR ${engine.aimPower.toInt()}", (powerMinus.x + powerPlus.x + powerPlus.w) * 0.5f, powerMinus.y + powerMinus.h + 12f, fontScaleFactor * 0.54f, GameUiPalette.TEXT_SECONDARY)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+5", powerPlus.x + powerPlus.w * 0.5f, powerPlus.y + powerPlus.h * 0.5f, fontScaleFactor * 0.62f)
+
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "LOOSE!",
+            looseRect.x + looseRect.w * 0.5f, looseRect.y + looseRect.h * 0.5f,
+            fontScaleFactor * 0.78f,
+            if (canFire) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+        )
+        batch.end()
+    }
+
+    companion object {
+        private const val MAX_TRAIL = 24
+    }
+}

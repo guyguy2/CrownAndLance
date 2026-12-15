@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="CrownAndLanceTheme.Base" parent="@android:style/Theme.NoTitleBar">
+        <item name="android:windowBackground">@color/crown_bg</item>
+        <item name="android:colorBackground">@color/crown_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="CrownAndLanceTheme" parent="CrownAndLanceTheme.Base" />
+
+    <!-- Android 12+ system splash theme (Jetpack core-splashscreen). -->
+    <style name="CrownAndLanceTheme.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/crown_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/CrownAndLanceTheme</item>
+    </style>
+</resources>
