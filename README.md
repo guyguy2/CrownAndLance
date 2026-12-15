@@ -22,5 +22,6 @@ Run `:core` pure-Kotlin unit tests directly:
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :core:test
 ```
 
-## License
-Licensed under the [MIT](LICENSE) License.
+## Privacy & License
+- **Privacy Policy:** [https://guyguy2.github.io/CrownAndLance/privacy.html](https://guyguy2.github.io/CrownAndLance/privacy.html) (100% offline, zero data collection, zero ads)
+- **License:** Licensed under the [MIT](LICENSE) License.

@@ -1,0 +1,6 @@
+Initial release of Crown & Lance (1.0.0):
+- Quick Crown (10-shire) and Grand Realm (18-shire) tactical campaigns across 4 seasons with Diplomacy and Herald Events
+- 4 playable Houses, 4 rival AI barons, and Briarwood outlaw ally favors
+- Three touch-adapted action vignettes: Grand Joust, Castle Raid sword duels, and Fortress Siege catapults
+- Solo & 2-4P Pass & Play with Privacy Curtain and atomic auto-save
+- 100% offline and ad-free
