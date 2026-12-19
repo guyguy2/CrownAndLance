@@ -4,7 +4,7 @@ package com.happypuppy.crownandlance
  * Pure helpers for building Play Store / Apple App Store links, kept in :core for JVM unit testing.
  */
 object AppStoreLinks {
-    const val PRIVACY_POLICY_URL = "https://guyguy2.github.io/crown-and-lance/privacy.html"
+    const val PRIVACY_POLICY_URL = "https://guyguy2.github.io/CrownAndLance/privacy.html"
 
     fun playStoreMarketUri(packageName: String): String =
         "market://details?id=$packageName"

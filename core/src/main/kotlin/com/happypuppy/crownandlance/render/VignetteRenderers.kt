@@ -200,7 +200,7 @@ class VignetteRenderers(
         }
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, hintText,
-            420f, 30f, fontScaleFactor * 0.68f, GameUiPalette.ACCENT_WARN,
+            420f, 44f, fontScaleFactor * 0.68f, GameUiPalette.ACCENT_WARN,
         )
         batch.end()
     }

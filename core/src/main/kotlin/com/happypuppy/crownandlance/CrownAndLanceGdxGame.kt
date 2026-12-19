@@ -352,7 +352,16 @@ class CrownAndLanceGdxGame(
     }
 
     override fun resize(width: Int, height: Int) {
-        viewport.update(width, height, true)
+        if (::viewport.isInitialized) {
+            viewport.update(width, height, true)
+        }
+    }
+
+    override fun resume() {
+        systemReducedMotion = bridge.systemReducedMotionProvider()
+        if (::audio.isInitialized) {
+            audio.reducedMotion = settings.reducedMotion || systemReducedMotion
+        }
     }
 
     override fun render() {
@@ -364,7 +373,6 @@ class CrownAndLanceGdxGame(
             if (statusBannerTimer <= 0f) statusBanner = null
         }
 
-        systemReducedMotion = bridge.systemReducedMotionProvider()
         audio.reducedMotion = settings.reducedMotion || systemReducedMotion
 
         if (startupSplash.isActive) {

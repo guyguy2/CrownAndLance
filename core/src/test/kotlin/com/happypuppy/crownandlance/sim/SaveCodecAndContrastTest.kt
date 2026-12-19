@@ -128,6 +128,7 @@ class SaveCodecAndContrastTest {
 
     @Test
     fun appStoreLinksValidateAppleIdsAndBuildPlayUris() {
+        assertEquals("https://guyguy2.github.io/CrownAndLance/privacy.html", AppStoreLinks.PRIVACY_POLICY_URL)
         assertTrue(AppStoreLinks.isValidAppleAppId("123456789"))
         assertFalse(AppStoreLinks.isValidAppleAppId("abc"))
         assertNull(AppStoreLinks.appleWriteReviewUrl(""))
