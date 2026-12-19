@@ -1,5 +1,7 @@
 Crown & Lance is a 16-bit medieval strategy and action game inspired by classic realm-conquest adventures. Unite the fractured island of Eldermere across tactical turn-based campaigns and three touch-adapted action vignettes - solo or in local Pass & Play.
 
+100% offline-first and ad-free - no ads, no accounts, and no internet required.
+
 REALM CONQUEST & 4-SEASON STRATEGY
 - Two Campaign Scales: Play a brisk 10-shire Quick Crown campaign or command the full 18-shire Grand Realm across Heartland, Highland, Coast, Forest, and Marsh terrain.
 - Asymmetric Houses & Rival Barons: Lead House Ashford, Highkeep, Thorn, or Ironhorn - each with unique Leadership, Jousting, and Swordplay strengths and crest silhouettes - against 4 rival AI barons and earn Favor with outlaw ally Kestrel of the Briarwood.
@@ -15,7 +17,7 @@ SOLO & LOCAL PASS & PLAY (2-4 PLAYERS)
 - Challenge 3 AI difficulty tiers (Squire, Knight, Sovereign) or pass one device among 2-4 players behind an opaque Privacy Curtain that hides gold and garrisons until READY is tapped.
 - Atomic between-turn auto-save lets you resume any campaign seamlessly.
 
-ACCESSIBLE & 100% OFFLINE
+ACCESSIBLE, 100% OFFLINE & AD-FREE
 - Includes Joust Quick-Strike, Raid Tap-Assist, Fast-Forward AI, Reduced Motion, and High-Contrast Map options.
 - Zero ads, zero accounts, zero tracking, and zero internet permission required.
 
