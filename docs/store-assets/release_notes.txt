@@ -1,5 +1,5 @@
-What's new in Crown & Lance 1.0.1:
-- Much larger, sharper text across all menus, buttons, Settings, modals, and HUD readouts
-- High-contrast dark pills behind map shire names and garrison counts for easy reading
-- Crisp high-resolution 64px UI font with cleaner alignment and drop shadows across Grand Joust, Castle Raid, and Fortress Siege
-- Improved spacing and layout balance across phone and tablet screens
+What's new in Crown & Lance 1.0.2:
+- Crisp icon buttons for Pause, Help, Settings, Hall of Fame, About, Back, Home, and modal Close (X) controls
+- Icon-only Retreat, Shield Guard, and Advance controls in Castle Raid for faster thumb access
+- Action icons on the Realm Map bottom rail, projectile icons on Siege ammo pills, reticle icon on Joust Strike, and rival house crests in Diplomacy and Raid pickers
+- Cleaner, roomier modal layouts across phones and tablets

@@ -15,6 +15,7 @@ import com.happypuppy.crownandlance.sim.RaidEngine
 import com.happypuppy.crownandlance.sim.RaidStage
 import com.happypuppy.crownandlance.sim.SiegeAmmoType
 import com.happypuppy.crownandlance.sim.SiegeEngine
+import com.happypuppy.crownandlance.ui.CrownUiIcons
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
 import com.happypuppy.crownandlance.ui.HitRect
@@ -164,7 +165,16 @@ class VignetteRenderers(
             strikeActive -> GameUiPalette.ACCENT_PRIMARY
             else -> GameUiPalette.SURFACE_CARD
         }
+        val strikeContentColor = if (strikeActive && engine.impactRingActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY
         GameUiPrimitives.drawButton(shapes, strikeRect, strikeFill, GameUiPalette.BORDER_SUBTLE, 14f)
+        CrownUiIcons.drawReticleIcon(
+            shapes,
+            strikeRect.x + 28f,
+            strikeRect.y + strikeRect.h * 0.5f,
+            strikeContentColor,
+            strikeFill,
+            scale = 0.88f,
+        )
 
         // Momentum meter (cleanly positioned between top readout and bottom hint)
         val meterX = 216f
@@ -177,10 +187,10 @@ class VignetteRenderers(
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.joustSpurEmblem, spurRect.x + (spurRect.w - 48f) * 0.5f, spurRect.y + 38f, 48f, 48f)
+        batch.draw(sprites.joustSpurEmblem, spurRect.x + (spurRect.w - 44f) * 0.5f, spurRect.y + 40f, 44f, 44f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "SPUR",
-            spurRect.x + spurRect.w * 0.5f, spurRect.y + 20f,
+            spurRect.x + spurRect.w * 0.5f, spurRect.y + 22f,
             fontScaleFactor * UiTypography.BUTTON,
             if (engine.spurPulseActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
             maxWidth = spurRect.w - 12f,
@@ -188,10 +198,10 @@ class VignetteRenderers(
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             if (engine.impactRingActive) "STRIKE!" else "STRIKE",
-            strikeRect.x + strikeRect.w * 0.5f, strikeRect.y + strikeRect.h * 0.5f,
+            strikeRect.x + 48f + (strikeRect.w - 56f) * 0.5f, strikeRect.y + strikeRect.h * 0.5f,
             fontScaleFactor * UiTypography.CTA,
-            if (strikeActive && engine.impactRingActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
-            maxWidth = strikeRect.w - 14f,
+            strikeContentColor,
+            maxWidth = strikeRect.w - 56f,
         )
         val centerHudX = meterX + meterW * 0.5f
         GameUiPrimitives.drawCenteredText(
@@ -320,14 +330,15 @@ class VignetteRenderers(
             shapes.rect(700f, 422f, 226f * (enemy.hp.toFloat() / enemy.maxHp), 14f)
         }
 
-        // Bottom controls
+        // Bottom controls (icon-only retreat, shield guard, advance)
         GameUiPrimitives.drawButton(shapes, retreatRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE)
-        GameUiPrimitives.drawButton(
-            shapes, guardRect,
-            if (engine.isGuarding) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED,
-            GameUiPalette.BORDER_SUBTLE,
-        )
+        CrownUiIcons.drawBackArrowIcon(shapes, retreatRect.x + retreatRect.w * 0.5f, retreatRect.y + retreatRect.h * 0.5f, GameUiPalette.TEXT_PRIMARY, scale = 1.25f)
+        val guardFill = if (engine.isGuarding) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED
+        val guardIconColor = if (engine.isGuarding) GameUiPalette.BG_CANVAS else GameUiPalette.ACCENT_PRIMARY
+        GameUiPrimitives.drawButton(shapes, guardRect, guardFill, if (engine.isGuarding) GameUiPalette.TEXT_PRIMARY else GameUiPalette.ACCENT_PRIMARY)
+        CrownUiIcons.drawShieldIcon(shapes, guardRect.x + guardRect.w * 0.5f, guardRect.y + guardRect.h * 0.5f, guardIconColor, guardFill, scale = 1.25f)
         GameUiPrimitives.drawButton(shapes, advanceRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE)
+        CrownUiIcons.drawForwardArrowIcon(shapes, advanceRect.x + advanceRect.w * 0.5f, advanceRect.y + advanceRect.h * 0.5f, GameUiPalette.TEXT_PRIMARY, scale = 1.25f)
 
         if (engine.stage == RaidStage.CORRIDOR_DUEL) {
             GameUiPrimitives.drawCard(shapes, swipePadRect, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_PRIMARY, 16f)
@@ -347,23 +358,6 @@ class VignetteRenderers(
         if (enemy != null) {
             GameUiPrimitives.drawLeftText(batch, font, layout, "${enemy.name}: ${enemy.hp}", 700f, 456f, fontScaleFactor * UiTypography.BODY, maxWidth = 226f)
         }
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, "< RETREAT",
-            retreatRect.x + retreatRect.w * 0.5f, retreatRect.y + retreatRect.h * 0.5f,
-            fontScaleFactor * UiTypography.BUTTON, maxWidth = retreatRect.w - 14f,
-        )
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, "GUARD",
-            guardRect.x + guardRect.w * 0.5f, guardRect.y + guardRect.h * 0.5f,
-            fontScaleFactor * UiTypography.BUTTON,
-            if (engine.isGuarding) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
-            maxWidth = guardRect.w - 14f,
-        )
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, "ADVANCE >",
-            advanceRect.x + advanceRect.w * 0.5f, advanceRect.y + advanceRect.h * 0.5f,
-            fontScaleFactor * UiTypography.BUTTON, maxWidth = advanceRect.w - 14f,
-        )
         if (engine.stage == RaidStage.CORRIDOR_DUEL) {
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout,
@@ -558,17 +552,23 @@ class VignetteRenderers(
 
         SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
             val r = ammoRects[idx]
-            val cost = if (ammo.goldCost > 0) " (${ammo.goldCost}g)" else ""
+            val iconSize = 26f
+            val iconY = r.y + (r.h - iconSize) * 0.5f
+            val tex = if (ammo == SiegeAmmoType.FIRE_POT) sprites.projFirepot else sprites.projBoulder
+            batch.color = if (ammo == SiegeAmmoType.MORALE_VOLLEY) sulfurColor else Color.WHITE
+            batch.draw(tex, r.x + 10f, iconY, iconSize, iconSize)
+            batch.color = Color.WHITE
+
             val shortName = when (ammo) {
                 SiegeAmmoType.BOULDER -> "BOULDER"
-                SiegeAmmoType.FIRE_POT -> "FIRE POT$cost"
-                SiegeAmmoType.MORALE_VOLLEY -> "MORALE$cost"
+                SiegeAmmoType.FIRE_POT -> "FIRE ${ammo.goldCost}g"
+                SiegeAmmoType.MORALE_VOLLEY -> "MORALE ${ammo.goldCost}g"
             }
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout, shortName,
-                r.x + r.w * 0.5f, r.y + r.h * 0.5f,
+                r.x + 40f + (r.w - 48f) * 0.5f, r.y + r.h * 0.5f,
                 fontScaleFactor * UiTypography.BODY,
-                maxWidth = r.w - 14f,
+                maxWidth = r.w - 48f,
             )
         }
 

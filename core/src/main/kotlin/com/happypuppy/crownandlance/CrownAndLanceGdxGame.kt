@@ -129,10 +129,10 @@ class CrownAndLanceGdxGame(
     private val joustStrikeRect = HitRect(756f, 44f, 164f, 70f)
     private val joustAimBox = HitRect(340f, 144f, 280f, 256f)
 
-    private val raidRetreatRect = HitRect(22f, 36f, 132f, 58f)
-    private val raidGuardRect = HitRect(162f, 36f, 110f, 58f)
-    private val raidAdvanceRect = HitRect(280f, 36f, 134f, 58f)
-    private val raidSwipePadRect = HitRect(430f, 34f, 442f, 96f)
+    private val raidRetreatRect = HitRect(24f, 36f, 104f, 60f)
+    private val raidGuardRect = HitRect(138f, 36f, 104f, 60f)
+    private val raidAdvanceRect = HitRect(252f, 36f, 104f, 60f)
+    private val raidSwipePadRect = HitRect(376f, 34f, 476f, 96f)
     private val raidEscapeRect = HitRect(700f, 36f, 206f, 58f)
     private val raidChestRects = listOf(
         HitRect(270f, 165f, 62f, 62f),
