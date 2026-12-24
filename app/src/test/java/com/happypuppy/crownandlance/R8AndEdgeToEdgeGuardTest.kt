@@ -66,4 +66,17 @@ class R8AndEdgeToEdgeGuardTest {
         assertFalse(stylesV35Xml.contains("android:statusBarColor"))
         assertFalse(stylesV35Xml.contains("android:navigationBarColor"))
     }
+
+    @Test
+    fun uiBitmapFontIsHighResWithTightCapHeight() {
+        val fntFile = File(resolveAppDir(), "src/main/assets/fonts/arcade_ui.fnt")
+        assertTrue("arcade_ui.fnt must exist", fntFile.exists())
+        val content = fntFile.readText()
+        assertTrue("arcade_ui.fnt should be rendered at >= 64px for crisp high-DPI text", content.contains("size=64"))
+        val capXLine = content.lines().firstOrNull { it.startsWith("char id=88 ") }
+        assertTrue("arcade_ui.fnt must define glyph 'X'", capXLine != null)
+        val heightMatch = Regex("height=(\\d+)").find(capXLine!!)
+        val capHeight = heightMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        assertTrue("Tight-cropped 'X' glyph height ($capHeight) should be in 40..56px", capHeight in 40..56)
+    }
 }

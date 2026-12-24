@@ -6,13 +6,17 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.happypuppy.crownandlance.sim.BattlePreview
+import com.happypuppy.crownandlance.sim.CampaignScale
 import com.happypuppy.crownandlance.sim.CampaignState
 import com.happypuppy.crownandlance.sim.RealmMapCatalog
 import com.happypuppy.crownandlance.sim.UnitCosts
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
+import com.happypuppy.crownandlance.ui.HitRect
+import com.happypuppy.crownandlance.ui.UiTypography
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 class CampaignMapRenderer(
@@ -51,8 +55,8 @@ class CampaignMapRenderer(
             val selNode = topo.node(selectedShireId)
             val sx = RealmMapPixmapRenderer.mapToWorldX(selNode.centerX)
             val sy = RealmMapPixmapRenderer.mapToWorldY(selNode.centerY)
-            shapes.color = Color(0.133f, 0.827f, 0.933f, 0.20f)
-            shapes.circle(sx, sy, 36f)
+            shapes.color = Color(0.133f, 0.827f, 0.933f, 0.24f)
+            shapes.circle(sx, sy, 38f)
         }
 
         if (marchOriginShireId != null && marchTargetShireId != null) {
@@ -113,48 +117,123 @@ class CampaignMapRenderer(
                 batch.color = scratchColor
                 batch.draw(sprites.mapBannerArmy, cx - 30f, cy - 22f, 22f, 22f)
             }
+        }
+        batch.color = Color.WHITE
+        batch.end()
 
-            // Shire name & unit count label
-            batch.color = Color.WHITE
+        // 4. High-contrast dark pills behind shire names & garrison counts so map labels stay razor-legible
+        val isDense = state.scale == CampaignScale.GRAND_REALM
+        val nameScale = fontScaleFactor * (if (isDense) UiTypography.MAP_DENSE else UiTypography.COMPACT)
+        val countScale = fontScaleFactor * (if (isDense) UiTypography.COMPACT else UiTypography.BODY)
+        val nameMaxW = if (isDense) 114f else 148f
+        val nameOffsetY = if (isDense) -26f else -30f
+        val countOffsetX = -20f
+        val countOffsetY = 18f
+
+        GameUiPrimitives.enableAlphaBlend()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        for (node in topo.nodes) {
+            val shire = state.shires.getValue(node.id)
+            val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
+            val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val owner = shire.owner
             val canSeeExact = owner == state.activeHouseId || owner == null || node.id in scoutedShires || activeHouse.scouts >= UnitCosts.MAX_SCOUTS
             val countStr = if (canSeeExact) "${shire.garrison.totalUnits}" else "?"
+
+            font.data.setScale(nameScale)
+            layout.setText(font, node.name)
+            val fittedNameScale = UiTypography.fitScale(nameScale, layout.width, nameMaxW)
+            if (fittedNameScale != nameScale) {
+                font.data.setScale(fittedNameScale)
+                layout.setText(font, node.name)
+            }
+            val pillW = layout.width + 14f
+            val pillH = layout.height + 8f
+            GameUiPrimitives.drawRoundedRectFilled(
+                shapes,
+                cx - pillW * 0.5f,
+                cy + nameOffsetY - pillH * 0.5f,
+                pillW,
+                pillH,
+                6f,
+                GameUiPalette.MAP_PILL_BG,
+            )
+
+            font.data.setScale(countScale)
+            layout.setText(font, countStr)
+            val badgeW = max(28f, layout.width + 12f)
+            val badgeH = layout.height + 8f
+            val bx = cx + countOffsetX - badgeW * 0.5f
+            val by = cy + countOffsetY - badgeH * 0.5f
+            GameUiPrimitives.drawRoundedRectFilled(
+                shapes,
+                bx - 1.2f,
+                by - 1.2f,
+                badgeW + 2.4f,
+                badgeH + 2.4f,
+                8f,
+                if (owner == state.activeHouseId) GameUiPalette.ROYAL_GOLD else GameUiPalette.BORDER_SUBTLE,
+            )
+            GameUiPrimitives.drawRoundedRectFilled(
+                shapes,
+                bx,
+                by,
+                badgeW,
+                badgeH,
+                7f,
+                GameUiPalette.MAP_PILL_BG,
+            )
+        }
+        shapes.end()
+
+        // 5. Crisp shire names & garrison counts
+        batch.begin()
+        for (node in topo.nodes) {
+            val shire = state.shires.getValue(node.id)
+            val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
+            val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val owner = shire.owner
+            val canSeeExact = owner == state.activeHouseId || owner == null || node.id in scoutedShires || activeHouse.scouts >= UnitCosts.MAX_SCOUTS
+            val countStr = if (canSeeExact) "${shire.garrison.totalUnits}" else "?"
+
             GameUiPrimitives.drawCenteredText(
                 batch,
                 font,
                 layout,
                 node.name,
                 cx,
-                cy - 28f,
-                scale = fontScaleFactor * 0.62f,
+                cy + nameOffsetY,
+                scale = nameScale,
                 color = GameUiPalette.TEXT_PRIMARY,
+                maxWidth = nameMaxW,
             )
             GameUiPrimitives.drawCenteredText(
                 batch,
                 font,
                 layout,
                 countStr,
-                cx - 19f,
-                cy + 14f,
-                scale = fontScaleFactor * 0.64f,
+                cx + countOffsetX,
+                cy + countOffsetY,
+                scale = countScale,
                 color = GameUiPalette.ROYAL_GOLD,
             )
         }
         batch.color = Color.WHITE
         batch.end()
 
-        // 4. Optional Live Odds Preview Pill on March Drag
+        // 6. Optional Live Odds Preview Pill on March Drag
         if (marchOriginShireId != null && marchTargetShireId != null && marchPreview != null) {
             val to = topo.node(marchTargetShireId)
-            val tx = RealmMapPixmapRenderer.mapToWorldX(to.centerX).coerceIn(130f, 830f)
-            val ty = (RealmMapPixmapRenderer.mapToWorldY(to.centerY) + 48f).coerceIn(120f, 455f)
+            val tx = RealmMapPixmapRenderer.mapToWorldX(to.centerX).coerceIn(155f, 805f)
+            val ty = (RealmMapPixmapRenderer.mapToWorldY(to.centerY) + 52f).coerceIn(124f, 452f)
             GameUiPrimitives.enableAlphaBlend()
             shapes.begin(ShapeRenderer.ShapeType.Filled)
             GameUiPrimitives.drawCard(
                 shapes,
-                com.happypuppy.crownandlance.ui.HitRect(tx - 88f, ty - 18f, 176f, 36f),
+                HitRect(tx - 134f, ty - 22f, 268f, 44f),
                 fill = GameUiPalette.SURFACE_CARD,
                 border = GameUiPalette.ACCENT_PRIMARY,
-                radius = 10f,
+                radius = 12f,
             )
             shapes.end()
 
@@ -166,8 +245,9 @@ class CampaignMapRenderer(
                 "${marchPreview.oddsLabel.label} (${marchPreview.attackScore.toInt()} vs ${marchPreview.defenseScore.toInt()})",
                 tx,
                 ty,
-                scale = fontScaleFactor * 0.68f,
+                scale = fontScaleFactor * UiTypography.BUTTON,
                 color = GameUiPalette.TEXT_PRIMARY,
+                maxWidth = 248f,
             )
             batch.end()
         }

@@ -2,6 +2,7 @@ package com.happypuppy.crownandlance.sim
 
 import com.happypuppy.crownandlance.AppStoreLinks
 import com.happypuppy.crownandlance.ui.StartupSplashController
+import com.happypuppy.crownandlance.ui.UiTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -148,5 +149,29 @@ class SaveCodecAndContrastTest {
         val normal = CampaignEngine.computeHouseTurnIncome(base.copy(activeEvent = null), HouseId.ASHFORD)
         val harvest = CampaignEngine.computeHouseTurnIncome(base.copy(activeEvent = HeraldEvent.ROYAL_HARVEST_TAX), HouseId.ASHFORD)
         assertEquals(normal + 6, harvest)
+    }
+
+    @Test
+    fun typographyScaleEnforcesReadableMinimumsAndSafeAutoFit() {
+        // Every UI text tier must stay clearly legible on 960x540 landscape phones (~412dp tall)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.HERO) >= 26f)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.TITLE) >= 20f)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.CTA) >= 17f)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.BUTTON) >= 15f)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.BODY) >= 14f)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.COMPACT) >= 12f)
+        assertTrue(UiTypography.capHeightWorld(UiTypography.MAP_DENSE) >= 11f)
+
+        // Calibration produces BASE_CAP_HEIGHT_WORLD regardless of native atlas glyph size
+        val scale49 = UiTypography.computeFontScaleFactor(49f)
+        assertEquals(UiTypography.BASE_CAP_HEIGHT_WORLD, 49f * scale49, 0.01f)
+
+        // Auto-fit leaves fitting text untouched, scales down overflow, and enforces MIN_FIT_RATIO floor
+        assertEquals(0.40f, UiTypography.fitScale(0.40f, 120f, 200f), 0.0001f)
+        assertEquals(0.32f, UiTypography.fitScale(0.40f, 250f, 200f), 0.0001f)
+        assertEquals(0.40f * UiTypography.MIN_FIT_RATIO, UiTypography.fitScale(0.40f, 600f, 200f), 0.0001f)
+
+        // Brightened secondary slate (#CBD5E1) exceeds WCAG AAA contrast on dark HUD surface
+        assertTrue(CrownSaveCodec.contrastRatio("CBD5E1", "11182C") >= 11.0)
     }
 }

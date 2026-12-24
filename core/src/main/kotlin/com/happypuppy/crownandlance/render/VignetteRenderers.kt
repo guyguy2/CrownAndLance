@@ -18,6 +18,7 @@ import com.happypuppy.crownandlance.sim.SiegeEngine
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
 import com.happypuppy.crownandlance.ui.HitRect
+import com.happypuppy.crownandlance.ui.UiTypography
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -79,8 +80,8 @@ class VignetteRenderers(
         // Ground shadow strip & tilt barrier highlight
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        shapes.color = Color(0.04f, 0.06f, 0.11f, 0.45f)
-        shapes.rect(leftX, bottomY, worldW, 130f)
+        shapes.color = Color(0.04f, 0.06f, 0.11f, 0.72f)
+        shapes.rect(leftX, bottomY, worldW, 144f)
 
         if (engine.subPhase == JoustSubPhase.CHARGE) {
             // Draw charging knights converging
@@ -165,33 +166,40 @@ class VignetteRenderers(
         }
         GameUiPrimitives.drawButton(shapes, strikeRect, strikeFill, GameUiPalette.BORDER_SUBTLE, 14f)
 
-        // Momentum meter
-        val meterX = 240f
-        val meterY = 48f
-        GameUiPrimitives.drawCard(shapes, HitRect(meterX, meterY, 360f, 34f), radius = 10f)
+        // Momentum meter (cleanly positioned between top readout and bottom hint)
+        val meterX = 216f
+        val meterY = 64f
+        val meterW = 456f
+        GameUiPrimitives.drawCard(shapes, HitRect(meterX, meterY, meterW, 28f), radius = 10f)
         val fillRatio = ((engine.chargeMomentum - 1f) / (JoustEngine.MAX_MOMENTUM - 1f)).coerceIn(0f, 1f)
         shapes.color = if (engine.spurPulseActive) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
-        shapes.rect(meterX + 8f, meterY + 8f, 344f * (0.15f + fillRatio * 0.85f), 18f)
+        shapes.rect(meterX + 8f, meterY + 6f, (meterW - 16f) * (0.15f + fillRatio * 0.85f), 16f)
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.joustSpurEmblem, spurRect.x + 14f, spurRect.y + 18f, 48f, 48f)
+        batch.draw(sprites.joustSpurEmblem, spurRect.x + (spurRect.w - 48f) * 0.5f, spurRect.y + 38f, 48f, 48f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "SPUR",
-            spurRect.x + spurRect.w * 0.5f, spurRect.y + 12f,
-            fontScaleFactor * 0.65f, GameUiPalette.TEXT_PRIMARY,
+            spurRect.x + spurRect.w * 0.5f, spurRect.y + 20f,
+            fontScaleFactor * UiTypography.BUTTON,
+            if (engine.spurPulseActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+            maxWidth = spurRect.w - 12f,
         )
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             if (engine.impactRingActive) "STRIKE!" else "STRIKE",
             strikeRect.x + strikeRect.w * 0.5f, strikeRect.y + strikeRect.h * 0.5f,
-            fontScaleFactor * 0.82f,
+            fontScaleFactor * UiTypography.CTA,
             if (strikeActive && engine.impactRingActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+            maxWidth = strikeRect.w - 14f,
         )
+        val centerHudX = meterX + meterW * 0.5f
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
-            "TILT ${engine.roundNumber}/3  |  SCORE ${engine.playerScore} - ${engine.rivalScore}  |  MOMENTUM ${"%.2f".format(engine.chargeMomentum)}x",
-            420f, 102f, fontScaleFactor * 0.72f, GameUiPalette.TEXT_PRIMARY,
+            "TILT ${engine.roundNumber}/3  |  SCORE ${engine.playerScore} - ${engine.rivalScore}  |  SPEED ${"%.2f".format(engine.chargeMomentum)}x",
+            centerHudX, 114f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            maxWidth = 570f,
+            shadow = true,
         )
         val hintText = when (engine.subPhase) {
             JoustSubPhase.CHARGE -> if (engine.spurPulseActive) "TAP SPUR NOW!" else "Match the beat to build lance speed"
@@ -200,7 +208,9 @@ class VignetteRenderers(
         }
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, hintText,
-            420f, 44f, fontScaleFactor * 0.68f, GameUiPalette.ACCENT_WARN,
+            centerHudX, 44f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_WARN,
+            maxWidth = 570f,
+            shadow = true,
         )
         batch.end()
     }
@@ -268,7 +278,8 @@ class VignetteRenderers(
                     GameUiPrimitives.drawCenteredText(
                         batch, font, layout,
                         "PARRY ${enemy.telegraphHeight.name}!",
-                        enemyWx, floorY + 165f, fontScaleFactor * 0.78f, GameUiPalette.ACCENT_DANGER,
+                        enemyWx, floorY + 168f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_DANGER,
+                        shadow = true,
                     )
                 }
             }
@@ -290,23 +301,23 @@ class VignetteRenderers(
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         // Hero HP & Stamina
-        GameUiPrimitives.drawCard(shapes, HitRect(24f, 410f, 230f, 62f), radius = 10f)
+        GameUiPrimitives.drawCard(shapes, HitRect(20f, 404f, 248f, 70f), radius = 10f)
         shapes.color = GameUiPalette.ACCENT_DANGER
-        shapes.rect(34f, 434f, 210f * (engine.heroHp / 100f), 11f)
+        shapes.rect(32f, 430f, 224f * (engine.heroHp / 100f), 12f)
         shapes.color = GameUiPalette.ACCENT_SUCCESS
-        shapes.rect(34f, 418f, 210f * (engine.heroStamina / 100f), 10f)
+        shapes.rect(32f, 412f, 224f * (engine.heroStamina / 100f), 10f)
 
         // Alarm Bell Progress
-        GameUiPrimitives.drawCard(shapes, HitRect(330f, 418f, 300f, 48f), radius = 10f)
+        GameUiPrimitives.drawCard(shapes, HitRect(298f, 410f, 364f, 60f), radius = 10f)
         shapes.color = if (engine.alarmProgress > 0.75f) GameUiPalette.ACCENT_DANGER else GameUiPalette.ACCENT_WARN
-        shapes.rect(340f, 426f, 280f * engine.alarmProgress, 12f)
+        shapes.rect(312f, 420f, 336f * engine.alarmProgress, 14f)
 
         // Enemy HP
         val enemy = engine.currentEnemy
         if (enemy != null) {
-            GameUiPrimitives.drawCard(shapes, HitRect(706f, 410f, 230f, 62f), radius = 10f)
+            GameUiPrimitives.drawCard(shapes, HitRect(688f, 404f, 250f, 70f), radius = 10f)
             shapes.color = GameUiPalette.ACCENT_WARN
-            shapes.rect(716f, 430f, 210f * (enemy.hp.toFloat() / enemy.maxHp), 12f)
+            shapes.rect(700f, 422f, 226f * (enemy.hp.toFloat() / enemy.maxHp), 14f)
         }
 
         // Bottom controls
@@ -326,26 +337,42 @@ class VignetteRenderers(
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawLeftText(batch, font, layout, "HP ${engine.heroHp}", 34f, 458f, fontScaleFactor * 0.56f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "HP ${engine.heroHp}", 32f, 458f, fontScaleFactor * UiTypography.BODY, maxWidth = 224f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             "BELL ALARM: ${(engine.alarmLimitSeconds - engine.alarmElapsed).toInt().coerceAtLeast(0)}s  |  LOOT: ${engine.goldLooted}g",
-            480f, 452f, fontScaleFactor * 0.62f, GameUiPalette.TEXT_PRIMARY,
+            480f, 452f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            maxWidth = 340f,
         )
         if (enemy != null) {
-            GameUiPrimitives.drawLeftText(batch, font, layout, "${enemy.name}: ${enemy.hp}", 716f, 456f, fontScaleFactor * 0.56f)
+            GameUiPrimitives.drawLeftText(batch, font, layout, "${enemy.name}: ${enemy.hp}", 700f, 456f, fontScaleFactor * UiTypography.BODY, maxWidth = 226f)
         }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "<- RETREAT", retreatRect.x + retreatRect.w * 0.5f, retreatRect.y + retreatRect.h * 0.5f, fontScaleFactor * 0.60f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "GUARD", guardRect.x + guardRect.w * 0.5f, guardRect.y + guardRect.h * 0.5f, fontScaleFactor * 0.62f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ADVANCE ->", advanceRect.x + advanceRect.w * 0.5f, advanceRect.y + advanceRect.h * 0.5f, fontScaleFactor * 0.60f)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "< RETREAT",
+            retreatRect.x + retreatRect.w * 0.5f, retreatRect.y + retreatRect.h * 0.5f,
+            fontScaleFactor * UiTypography.BUTTON, maxWidth = retreatRect.w - 14f,
+        )
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "GUARD",
+            guardRect.x + guardRect.w * 0.5f, guardRect.y + guardRect.h * 0.5f,
+            fontScaleFactor * UiTypography.BUTTON,
+            if (engine.isGuarding) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+            maxWidth = guardRect.w - 14f,
+        )
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "ADVANCE >",
+            advanceRect.x + advanceRect.w * 0.5f, advanceRect.y + advanceRect.h * 0.5f,
+            fontScaleFactor * UiTypography.BUTTON, maxWidth = advanceRect.w - 14f,
+        )
         if (engine.stage == RaidStage.CORRIDOR_DUEL) {
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout,
                 "SWIPE HIGH / MID / LOW\nto Slash or Parry",
                 swipePadRect.x + swipePadRect.w * 0.5f,
                 swipePadRect.y + swipePadRect.h * 0.5f,
-                fontScaleFactor * 0.64f,
+                fontScaleFactor * UiTypography.BUTTON,
                 GameUiPalette.ACCENT_PRIMARY,
+                maxWidth = swipePadRect.w - 24f,
             )
         } else if (engine.stage == RaidStage.VAULT_LOOTING) {
             GameUiPrimitives.drawCenteredText(
@@ -353,20 +380,24 @@ class VignetteRenderers(
                 "ESCAPE GATE",
                 escapeRect.x + escapeRect.w * 0.5f,
                 escapeRect.y + escapeRect.h * 0.5f,
-                fontScaleFactor * 0.72f,
+                fontScaleFactor * UiTypography.CTA,
                 GameUiPalette.BG_CANVAS,
+                maxWidth = escapeRect.w - 16f,
             )
             if (!engine.captiveNobleRescued) {
                 GameUiPrimitives.drawCenteredText(
                     batch, font, layout, "TAP TO FREE",
-                    nobleRect.x + nobleRect.w * 0.5f, nobleRect.y - 10f,
-                    fontScaleFactor * 0.56f, GameUiPalette.ACCENT_SUCCESS,
+                    nobleRect.x + nobleRect.w * 0.5f, nobleRect.y - 12f,
+                    fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_SUCCESS,
+                    shadow = true,
                 )
             }
         }
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, engine.lastCombatFeedback,
-            480f, 392f, fontScaleFactor * 0.72f, GameUiPalette.ROYAL_GOLD,
+            480f, 384f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD,
+            maxWidth = 760f,
+            shadow = true,
         )
         batch.end()
     }
@@ -395,8 +426,8 @@ class VignetteRenderers(
         // Ground strip + Short aiming stub + Ghost dot + Trail
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        shapes.color = Color(0.08f, 0.12f, 0.14f, 0.68f)
-        shapes.rect(leftX, bottomY, worldW, SiegeEngine.GROUND_Y - bottomY)
+        shapes.color = Color(0.06f, 0.09f, 0.14f, 0.78f)
+        shapes.rect(leftX, bottomY, worldW, SiegeEngine.GROUND_Y - bottomY + 14f)
 
         // Short 0.45s aiming stub (never gives away full target path)
         val rad = Math.toRadians(engine.aimAngleDeg.toDouble()).toFloat()
@@ -463,18 +494,18 @@ class VignetteRenderers(
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         // Top Castle integrity card
-        GameUiPrimitives.drawCard(shapes, HitRect(590f, 388f, 344f, 86f), radius = 12f)
+        GameUiPrimitives.drawCard(shapes, HitRect(566f, 380f, 372f, 100f), radius = 12f)
         shapes.color = GameUiPalette.ACCENT_PRIMARY
-        shapes.rect(604f, 444f, 145f * (engine.outerWallHp / 100f), 10f)
+        shapes.rect(582f, 442f, 162f * (engine.outerWallHp / 100f), 11f)
         shapes.color = GameUiPalette.ACCENT_WARN
-        shapes.rect(774f, 444f, 145f * (engine.gatehouseHp / 100f), 10f)
+        shapes.rect(762f, 442f, 162f * (engine.gatehouseHp / 100f), 11f)
         shapes.color = GameUiPalette.ACCENT_SUCCESS
-        shapes.rect(604f, 404f, 145f * (engine.battlementHp / 80f), 10f)
+        shapes.rect(582f, 394f, 162f * (engine.battlementHp / 80f), 11f)
         shapes.color = GameUiPalette.ACCENT_DANGER
-        shapes.rect(774f, 404f, 145f * (engine.garrisonMorale / 100f), 10f)
+        shapes.rect(762f, 394f, 162f * (engine.garrisonMorale / 100f), 11f)
 
         // Wind Banner
-        GameUiPrimitives.drawCard(shapes, HitRect(360f, 434f, 200f, 40f), radius = 10f)
+        GameUiPrimitives.drawCard(shapes, HitRect(256f, 430f, 286f, 48f), radius = 10f)
 
         // Bottom Controls
         SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
@@ -503,18 +534,27 @@ class VignetteRenderers(
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawLeftText(batch, font, layout, "WALL ${engine.outerWallHp}%", 604f, 462f, fontScaleFactor * 0.50f)
-        GameUiPrimitives.drawLeftText(batch, font, layout, "GATE ${engine.gatehouseHp}%", 774f, 462f, fontScaleFactor * 0.50f)
-        GameUiPrimitives.drawLeftText(batch, font, layout, "TOWER ${engine.battlementHp}", 604f, 422f, fontScaleFactor * 0.50f)
-        GameUiPrimitives.drawLeftText(batch, font, layout, "MORALE ${engine.garrisonMorale}%", 774f, 422f, fontScaleFactor * 0.50f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "WALL ${engine.outerWallHp}%", 582f, 464f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "GATE ${engine.gatehouseHp}%", 762f, 464f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "TOWER ${engine.battlementHp}", 582f, 416f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "MORALE ${engine.garrisonMorale}%", 762f, 416f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
 
         val windDir = when {
             engine.wind > 0.5f -> "WIND -> +${engine.wind.toInt()}"
             engine.wind < -0.5f -> "WIND <- ${engine.wind.toInt()}"
             else -> "WIND: CALM"
         }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "$windDir  |  AMMO ${engine.ammoRemaining}", 460f, 454f, fontScaleFactor * 0.56f, GameUiPalette.ACCENT_PRIMARY)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, engine.lastImpactMessage, 320f, 404f, fontScaleFactor * 0.64f, GameUiPalette.ROYAL_GOLD)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "$windDir  |  AMMO ${engine.ammoRemaining}",
+            399f, 454f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_PRIMARY,
+            maxWidth = 264f,
+        )
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, engine.lastImpactMessage,
+            290f, 398f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD,
+            maxWidth = 510f,
+            shadow = true,
+        )
 
         SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
             val r = ammoRects[idx]
@@ -524,22 +564,38 @@ class VignetteRenderers(
                 SiegeAmmoType.FIRE_POT -> "FIRE POT$cost"
                 SiegeAmmoType.MORALE_VOLLEY -> "MORALE$cost"
             }
-            GameUiPrimitives.drawCenteredText(batch, font, layout, shortName, r.x + r.w * 0.5f, r.y + r.h * 0.5f, fontScaleFactor * 0.54f)
+            GameUiPrimitives.drawCenteredText(
+                batch, font, layout, shortName,
+                r.x + r.w * 0.5f, r.y + r.h * 0.5f,
+                fontScaleFactor * UiTypography.BODY,
+                maxWidth = r.w - 14f,
+            )
         }
 
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "-1", angleMinus.x + angleMinus.w * 0.5f, angleMinus.y + angleMinus.h * 0.5f, fontScaleFactor * 0.62f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ANG ${engine.aimAngleDeg.toInt()}", (angleMinus.x + anglePlus.x + anglePlus.w) * 0.5f, angleMinus.y + angleMinus.h + 12f, fontScaleFactor * 0.54f, GameUiPalette.TEXT_SECONDARY)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1", anglePlus.x + anglePlus.w * 0.5f, anglePlus.y + anglePlus.h * 0.5f, fontScaleFactor * 0.62f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "-1", angleMinus.x + angleMinus.w * 0.5f, angleMinus.y + angleMinus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "ANG ${engine.aimAngleDeg.toInt()}",
+            (angleMinus.x + anglePlus.x + anglePlus.w) * 0.5f, angleMinus.y + angleMinus.h + 16f,
+            fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            shadow = true,
+        )
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1", anglePlus.x + anglePlus.w * 0.5f, anglePlus.y + anglePlus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
 
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "-5", powerMinus.x + powerMinus.w * 0.5f, powerMinus.y + powerMinus.h * 0.5f, fontScaleFactor * 0.62f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "PWR ${engine.aimPower.toInt()}", (powerMinus.x + powerPlus.x + powerPlus.w) * 0.5f, powerMinus.y + powerMinus.h + 12f, fontScaleFactor * 0.54f, GameUiPalette.TEXT_SECONDARY)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+5", powerPlus.x + powerPlus.w * 0.5f, powerPlus.y + powerPlus.h * 0.5f, fontScaleFactor * 0.62f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "-5", powerMinus.x + powerMinus.w * 0.5f, powerMinus.y + powerMinus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "PWR ${engine.aimPower.toInt()}",
+            (powerMinus.x + powerPlus.x + powerPlus.w) * 0.5f, powerMinus.y + powerMinus.h + 16f,
+            fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            shadow = true,
+        )
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+5", powerPlus.x + powerPlus.w * 0.5f, powerPlus.y + powerPlus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
 
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "LOOSE!",
             looseRect.x + looseRect.w * 0.5f, looseRect.y + looseRect.h * 0.5f,
-            fontScaleFactor * 0.78f,
+            fontScaleFactor * UiTypography.CTA,
             if (canFire) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+            maxWidth = looseRect.w - 16f,
         )
         batch.end()
     }

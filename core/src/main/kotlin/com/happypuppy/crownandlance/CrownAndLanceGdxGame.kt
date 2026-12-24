@@ -52,6 +52,7 @@ import com.happypuppy.crownandlance.ui.HitRect
 import com.happypuppy.crownandlance.ui.HudAction
 import com.happypuppy.crownandlance.ui.PendingBattlePrompt
 import com.happypuppy.crownandlance.ui.StartupSplashController
+import com.happypuppy.crownandlance.ui.UiTypography
 import com.happypuppy.crownandlance.ui.VignetteResultBanner
 
 class CrownAndLanceGdxGame(
@@ -124,15 +125,15 @@ class CrownAndLanceGdxGame(
     private var victoryRecordedForCampaign = false
 
     // Shared Vignette HitRects (Y-up 960x540 world coords, clear of bottom gesture bar)
-    private val joustSpurRect = HitRect(36f, 38f, 92f, 92f)
-    private val joustStrikeRect = HitRect(760f, 44f, 148f, 64f)
+    private val joustSpurRect = HitRect(32f, 36f, 102f, 96f)
+    private val joustStrikeRect = HitRect(756f, 44f, 164f, 70f)
     private val joustAimBox = HitRect(340f, 144f, 280f, 256f)
 
-    private val raidRetreatRect = HitRect(28f, 38f, 118f, 54f)
-    private val raidGuardRect = HitRect(156f, 38f, 108f, 54f)
-    private val raidAdvanceRect = HitRect(274f, 38f, 118f, 54f)
-    private val raidSwipePadRect = HitRect(450f, 36f, 410f, 96f)
-    private val raidEscapeRect = HitRect(720f, 38f, 180f, 54f)
+    private val raidRetreatRect = HitRect(22f, 36f, 132f, 58f)
+    private val raidGuardRect = HitRect(162f, 36f, 110f, 58f)
+    private val raidAdvanceRect = HitRect(280f, 36f, 134f, 58f)
+    private val raidSwipePadRect = HitRect(430f, 34f, 442f, 96f)
+    private val raidEscapeRect = HitRect(700f, 36f, 206f, 58f)
     private val raidChestRects = listOf(
         HitRect(270f, 165f, 62f, 62f),
         HitRect(390f, 165f, 62f, 62f),
@@ -141,15 +142,15 @@ class CrownAndLanceGdxGame(
     private val raidNobleRect = HitRect(625f, 160f, 92f, 128f)
 
     private val siegeAmmoRects = listOf(
-        HitRect(32f, 38f, 134f, 50f),
-        HitRect(174f, 38f, 148f, 50f),
-        HitRect(330f, 38f, 140f, 50f),
+        HitRect(24f, 36f, 134f, 54f),
+        HitRect(166f, 36f, 156f, 54f),
+        HitRect(330f, 36f, 148f, 54f),
     )
-    private val siegeAngleMinus = HitRect(490f, 38f, 52f, 50f)
-    private val siegeAnglePlus = HitRect(550f, 38f, 52f, 50f)
-    private val siegePowerMinus = HitRect(622f, 38f, 52f, 50f)
-    private val siegePowerPlus = HitRect(682f, 38f, 52f, 50f)
-    private val siegeLooseRect = HitRect(764f, 36f, 156f, 54f)
+    private val siegeAngleMinus = HitRect(492f, 36f, 52f, 54f)
+    private val siegeAnglePlus = HitRect(552f, 36f, 52f, 54f)
+    private val siegePowerMinus = HitRect(622f, 36f, 52f, 54f)
+    private val siegePowerPlus = HitRect(682f, 36f, 52f, 54f)
+    private val siegeLooseRect = HitRect(756f, 34f, 168f, 58f)
 
     override fun create() {
         camera = OrthographicCamera()
@@ -160,20 +161,19 @@ class CrownAndLanceGdxGame(
         shapes = ShapeRenderer()
 
         val fontFile = Gdx.files.internal("fonts/arcade_ui.fnt")
-        if (fontFile.exists()) {
-            font = BitmapFont(fontFile).apply {
+        font = if (fontFile.exists()) {
+            BitmapFont(fontFile).apply {
                 region.texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
                 setUseIntegerPositions(false)
                 setFixedWidthGlyphs("0123456789")
             }
-            fontScaleFactor = 0.42f
         } else {
-            font = BitmapFont().apply {
+            BitmapFont().apply {
                 region.texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
                 setFixedWidthGlyphs("0123456789")
             }
-            fontScaleFactor = 1f
         }
+        fontScaleFactor = UiTypography.computeFontScaleFactor(font.data.capHeight)
 
         store = bridge.storeFactory()
         settings = CrownSaveCodec.decodeSettings(store.getString(KEY_SETTINGS))
@@ -493,17 +493,17 @@ class CrownAndLanceGdxGame(
             batch.draw(sprites.happyPuppyLogo, 480f - logoSize * 0.5f, 290f, logoSize, logoSize)
             GameUiPrimitives.drawCenteredText(
                 batch, font, splashLayout, "HAPPY PUPPY APPS PRESENTS",
-                480f, 256f, fontScaleFactor * 0.68f,
+                480f, 256f, fontScaleFactor * UiTypography.BODY,
                 Color(GameUiPalette.TEXT_SECONDARY.r, GameUiPalette.TEXT_SECONDARY.g, GameUiPalette.TEXT_SECONDARY.b, cAlpha),
             )
             GameUiPrimitives.drawCenteredText(
                 batch, font, splashLayout, "CROWN & LANCE",
-                480f, 212f, fontScaleFactor * 1.10f * scale,
+                480f, 206f, fontScaleFactor * UiTypography.HERO * scale,
                 Color(GameUiPalette.ROYAL_GOLD.r, GameUiPalette.ROYAL_GOLD.g, GameUiPalette.ROYAL_GOLD.b, cAlpha),
             )
             GameUiPrimitives.drawCenteredText(
                 batch, font, splashLayout, "TAP TO SKIP",
-                480f, 96f, fontScaleFactor * 0.54f,
+                480f, 92f, fontScaleFactor * UiTypography.BODY,
                 Color(GameUiPalette.TEXT_SECONDARY.r, GameUiPalette.TEXT_SECONDARY.g, GameUiPalette.TEXT_SECONDARY.b, cAlpha),
             )
             batch.color = Color.WHITE
