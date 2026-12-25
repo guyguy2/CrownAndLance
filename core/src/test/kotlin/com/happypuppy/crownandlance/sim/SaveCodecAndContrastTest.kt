@@ -1,14 +1,18 @@
 package com.happypuppy.crownandlance.sim
 
 import com.happypuppy.crownandlance.AppStoreLinks
+import com.happypuppy.crownandlance.render.RealmMapPixmapRenderer
 import com.happypuppy.crownandlance.ui.StartupSplashController
+import com.happypuppy.crownandlance.ui.UiContrastPalette
 import com.happypuppy.crownandlance.ui.UiTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class SaveCodecAndContrastTest {
 
@@ -173,5 +177,113 @@ class SaveCodecAndContrastTest {
 
         // Brightened secondary slate (#CBD5E1) exceeds WCAG AAA contrast on dark HUD surface
         assertTrue(CrownSaveCodec.contrastRatio("CBD5E1", "11182C") >= 11.0)
+    }
+
+    @Test
+    fun buttonInkHexForFillMeetsWcagContrastOnAllAccentAndSurfaceFills() {
+        val brightAccents = listOf(
+            UiContrastPalette.ACCENT_PRIMARY,
+            UiContrastPalette.ACCENT_SUCCESS,
+            UiContrastPalette.ACCENT_WARN,
+            UiContrastPalette.ACCENT_DANGER,
+        )
+        for (fill in brightAccents) {
+            val ink = UiContrastPalette.buttonInkHexForFill(fill)
+            assertEquals("Expected dark ink on bright fill #$fill", UiContrastPalette.BG_CANVAS, ink)
+            val ratio = CrownSaveCodec.contrastRatio(ink, fill)
+            assertTrue("Contrast $ratio for #$ink on #$fill should be >= 4.5", ratio >= 4.5)
+        }
+
+        val darkSurfaces = listOf(
+            UiContrastPalette.SURFACE_HUD,
+            UiContrastPalette.SURFACE_ELEVATED,
+        )
+        for (fill in darkSurfaces) {
+            val ink = UiContrastPalette.buttonInkHexForFill(fill)
+            assertEquals("Expected light ink on dark fill #$fill", UiContrastPalette.TEXT_PRIMARY, ink)
+            val ratio = CrownSaveCodec.contrastRatio(ink, fill)
+            assertTrue("Contrast $ratio for #$ink on #$fill should be >= 4.5", ratio >= 4.5)
+        }
+    }
+
+    @Test
+    fun renderersEnforceContrastManagedTextureAndZeroPerFrameAllocations() {
+        var dir: File = File(requireNotNull(System.getProperty("user.dir"))).canonicalFile
+        while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
+            dir = requireNotNull(dir.parentFile)
+        }
+
+        val contrastSrc = File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/ui/UiContrastPalette.kt").readText()
+        assertFalse(
+            "UiContrastPalette must not import libGDX",
+            contrastSrc.contains("import com.badlogic.gdx"),
+        )
+
+        val vignetteSrc = File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/render/VignetteRenderers.kt").readText()
+        assertFalse(
+            "STRIKE active button must not restrict dark ink to impactRingActive",
+            vignetteSrc.contains("if (strikeActive && engine.impactRingActive) GameUiPalette.BG_CANVAS"),
+        )
+        assertTrue(
+            "STRIKE active button must use BG_CANVAS whenever strikeActive",
+            vignetteSrc.contains("val strikeContentColor = if (strikeActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY"),
+        )
+        val renderBodyStart = vignetteSrc.indexOf("fun renderJoust(")
+        assertTrue("Expected renderJoust in VignetteRenderers.kt", renderBodyStart >= 0)
+        val renderBodies = vignetteSrc.substring(renderBodyStart)
+        assertFalse("Render methods must not allocate Color(...)", renderBodies.contains("Color("))
+        assertFalse("Render methods must not allocate HitRect(...)", renderBodies.contains("HitRect("))
+        assertFalse("Render methods must not use String.format", renderBodies.contains(".format("))
+
+        val mapRendererSrc = File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/render/CampaignMapRenderer.kt").readText()
+        val mapRenderStart = mapRendererSrc.indexOf("fun render(")
+        assertTrue("Expected render in CampaignMapRenderer.kt", mapRenderStart >= 0)
+        val mapRenderBody = mapRendererSrc.substring(mapRenderStart)
+        assertFalse("CampaignMapRenderer.render must not allocate Color(...)", mapRenderBody.contains("Color("))
+        assertFalse("CampaignMapRenderer.render must not call Color.valueOf(...)", mapRenderBody.contains("Color.valueOf("))
+        assertFalse("CampaignMapRenderer.render must not allocate HitRect(...)", mapRenderBody.contains("HitRect("))
+        assertFalse("CampaignMapRenderer.render must not allocate a Set via toSet()", mapRenderBody.contains(".toSet()"))
+
+        val pixmapSrc = File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/render/RealmMapPixmapRenderer.kt").readText()
+        assertTrue(
+            "RealmMapPixmapRenderer must build a managed PixmapTextureData texture",
+            pixmapSrc.contains("PixmapTextureData(pm, null, false, false, true)"),
+        )
+        assertTrue("RealmMapPixmapRenderer must define invalidateTexture()", pixmapSrc.contains("fun invalidateTexture()"))
+        assertFalse("RealmMapPixmapRenderer must not sort keys in computeSignature", pixmapSrc.contains(".sorted()"))
+    }
+
+    @Test
+    fun realmMapSignatureTracksStateChangesAndInvalidateResetsCacheSafely() {
+        val base = CampaignEngine.newCampaign(
+            CampaignSetupConfig(
+                scale = CampaignScale.QUICK_CROWN,
+                difficulty = Difficulty.KNIGHT,
+                humanHouses = listOf(HouseId.ASHFORD),
+                seed = 42L,
+            ),
+        )
+        val sigA = RealmMapPixmapRenderer.computeMapSignature(base, highContrastBorders = false)
+        val sigARepeat = RealmMapPixmapRenderer.computeMapSignature(base, highContrastBorders = false)
+        assertEquals(sigA, sigARepeat)
+
+        val sigContrast = RealmMapPixmapRenderer.computeMapSignature(base, highContrastBorders = true)
+        assertNotEquals(sigA, sigContrast)
+
+        val nextSeason = if (base.season == Season.WINTER) Season.SPRING else Season.WINTER
+        val sigSeason = RealmMapPixmapRenderer.computeMapSignature(base.copy(season = nextSeason), highContrastBorders = false)
+        assertNotEquals(sigA, sigSeason)
+
+        val mutatedShires = LinkedHashMap(base.shires)
+        val firstShire = mutatedShires.getValue(0)
+        val otherOwner = if (firstShire.owner == HouseId.ASHFORD) HouseId.HIGHKEEP else HouseId.ASHFORD
+        mutatedShires[0] = firstShire.copy(owner = otherOwner)
+        val sigOwner = RealmMapPixmapRenderer.computeMapSignature(base.copy(shires = mutatedShires), highContrastBorders = false)
+        assertNotEquals(sigA, sigOwner)
+
+        val renderer = RealmMapPixmapRenderer()
+        assertFalse(renderer.hasCachedSignature)
+        renderer.invalidateTexture()
+        assertFalse(renderer.hasCachedSignature)
     }
 }

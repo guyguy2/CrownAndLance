@@ -3,17 +3,17 @@ package com.happypuppy.crownandlance.render
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.glutils.PixmapTextureData
 import com.happypuppy.crownandlance.sim.CampaignScale
 import com.happypuppy.crownandlance.sim.CampaignState
 import com.happypuppy.crownandlance.sim.EdgeKind
+import com.happypuppy.crownandlance.sim.HouseId
 import com.happypuppy.crownandlance.sim.RealmMapCatalog
 import com.happypuppy.crownandlance.sim.RealmTopology
 import com.happypuppy.crownandlance.sim.Season
 import com.happypuppy.crownandlance.sim.ShireNode
 import com.happypuppy.crownandlance.sim.ShireTerrain
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
+import java.util.EnumMap
 
 /**
  * Generates a crisp 16-bit parchment-and-relief island Pixmap of Eldermere (960x540) once per
@@ -24,7 +24,18 @@ class RealmMapPixmapRenderer {
     private var texture: Texture? = null
     private var cachedSignature: Long = Long.MIN_VALUE
 
-    private val scratchColor = Color()
+    private val houseColors = EnumMap<HouseId, Color>(HouseId::class.java).apply {
+        HouseId.entries.forEach { put(it, Color.valueOf(it.colorHex)) }
+    }
+    private val forestOffsetsX = intArrayOf(-18, 0, 16)
+    private var polyXs = IntArray(8)
+    private var polyYs = IntArray(8)
+    private var baseR = 0f
+    private var baseG = 0f
+    private var baseB = 0f
+
+    internal val hasCachedSignature: Boolean
+        get() = cachedSignature != Long.MIN_VALUE
 
     fun getOrRebuildTexture(state: CampaignState, highContrastBorders: Boolean): Texture {
         val sig = computeSignature(state, highContrastBorders)
@@ -35,17 +46,14 @@ class RealmMapPixmapRenderer {
         return texture!!
     }
 
-    private fun computeSignature(state: CampaignState, highContrastBorders: Boolean): Long {
-        var h = 1469598103934665603L
-        h = (h xor state.scale.ordinal.toLong()) * 1099511628211L
-        h = (h xor state.season.ordinal.toLong()) * 1099511628211L
-        h = (h xor if (highContrastBorders) 1L else 0L) * 1099511628211L
-        for (id in state.shires.keys.sorted()) {
-            val s = state.shires.getValue(id)
-            h = (h xor ((s.owner?.ordinal ?: 99).toLong() * 31L + id)) * 1099511628211L
-        }
-        return h
+    fun invalidateTexture() {
+        texture?.dispose()
+        texture = null
+        cachedSignature = Long.MIN_VALUE
     }
+
+    internal fun computeSignature(state: CampaignState, highContrastBorders: Boolean): Long =
+        computeMapSignature(state, highContrastBorders)
 
     private fun rebuild(state: CampaignState, highContrastBorders: Boolean) {
         val pm = pixmap ?: Pixmap(WIDTH, HEIGHT, Pixmap.Format.RGBA8888).also { pixmap = it }
@@ -77,7 +85,7 @@ class RealmMapPixmapRenderer {
         // 3. Shire terrain polygons with House wash
         for (node in topo.nodes) {
             val shire = state.shires.getValue(node.id)
-            drawShirePolygon(pm, node, shire.owner?.colorHex, state.season, highContrastBorders)
+            drawShirePolygon(pm, node, shire.owner, state.season, highContrastBorders)
             drawTerrainRelief(pm, node, state.season)
         }
 
@@ -86,7 +94,7 @@ class RealmMapPixmapRenderer {
 
         val tex = texture
         if (tex == null) {
-            texture = Texture(pm).apply {
+            texture = Texture(PixmapTextureData(pm, null, false, false, true)).apply {
                 setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
             }
         } else {
@@ -97,26 +105,34 @@ class RealmMapPixmapRenderer {
     private fun drawShirePolygon(
         pm: Pixmap,
         node: ShireNode,
-        ownerColorHex: String?,
+        owner: HouseId?,
         season: Season,
         highContrastBorders: Boolean,
     ) {
         val pts = node.polygon
         if (pts.size < 3) return
-        val xs = IntArray(pts.size) { toPxX(pts[it].x) }
-        val ys = IntArray(pts.size) { toPxY(pts[it].y) }
+        if (pts.size > polyXs.size) {
+            polyXs = IntArray(pts.size)
+            polyYs = IntArray(pts.size)
+        }
+        for (i in pts.indices) {
+            polyXs[i] = toPxX(pts[i].x)
+            polyYs[i] = toPxY(pts[i].y)
+        }
 
-        val (br, bg, bb) = baseTerrainRgb(node.terrain, season)
-        val (fr, fg, fb) = if (ownerColorHex != null) {
-            Color.valueOf(ownerColorHex).let { c ->
-                Triple(
-                    br * 0.56f + c.r * 0.44f,
-                    bg * 0.56f + c.g * 0.44f,
-                    bb * 0.56f + c.b * 0.44f,
-                )
-            }
+        updateBaseTerrainRgb(node.terrain, season)
+        val ownerColor = if (owner != null) houseColors[owner] else null
+        val fr: Float
+        val fg: Float
+        val fb: Float
+        if (ownerColor != null) {
+            fr = baseR * 0.56f + ownerColor.r * 0.44f
+            fg = baseG * 0.56f + ownerColor.g * 0.44f
+            fb = baseB * 0.56f + ownerColor.b * 0.44f
         } else {
-            Triple(br, bg, bb)
+            fr = baseR
+            fg = baseG
+            fb = baseB
         }
 
         pm.setColor(fr.coerceIn(0f, 1f), fg.coerceIn(0f, 1f), fb.coerceIn(0f, 1f), 1f)
@@ -124,23 +140,21 @@ class RealmMapPixmapRenderer {
         val cy = toPxY(node.centerY)
         for (i in pts.indices) {
             val j = (i + 1) % pts.size
-            pm.fillTriangle(cx, cy, xs[i], ys[i], xs[j], ys[j])
+            pm.fillTriangle(cx, cy, polyXs[i], polyYs[i], polyXs[j], polyYs[j])
         }
 
         // Crisp 16-bit polygon outline
-        if (highContrastBorders && ownerColorHex != null) {
-            Color.valueOf(ownerColorHex).let { c ->
-                pm.setColor(c.r, c.g, c.b, 0.95f)
-            }
+        if (highContrastBorders && ownerColor != null) {
+            pm.setColor(ownerColor.r, ownerColor.g, ownerColor.b, 0.95f)
         } else {
             pm.setColor(0.08f, 0.11f, 0.18f, 0.92f)
         }
         for (i in pts.indices) {
             val j = (i + 1) % pts.size
-            pm.drawLine(xs[i], ys[i], xs[j], ys[j])
+            pm.drawLine(polyXs[i], polyYs[i], polyXs[j], polyYs[j])
             if (highContrastBorders) {
-                pm.drawLine(xs[i] + 1, ys[i], xs[j] + 1, ys[j])
-                pm.drawLine(xs[i], ys[i] + 1, xs[j], ys[j] + 1)
+                pm.drawLine(polyXs[i] + 1, polyYs[i], polyXs[j] + 1, polyYs[j])
+                pm.drawLine(polyXs[i], polyYs[i] + 1, polyXs[j], polyYs[j] + 1)
             }
         }
     }
@@ -161,7 +175,7 @@ class RealmMapPixmapRenderer {
             }
             ShireTerrain.FOREST -> {
                 pm.setColor(0.08f, 0.30f, 0.18f, 0.85f)
-                for (ox in listOf(-18, 0, 16)) {
+                for (ox in forestOffsetsX) {
                     val oy = if (ox == 0) -6 else 6
                     pm.fillTriangle(cx + ox - 8, cy + oy + 8, cx + ox, cy + oy - 8, cx + ox + 8, cy + oy + 8)
                 }
@@ -215,19 +229,55 @@ class RealmMapPixmapRenderer {
         }
     }
 
-    private fun baseTerrainRgb(terrain: ShireTerrain, season: Season): Triple<Float, Float, Float> {
-        val base = when (terrain) {
-            ShireTerrain.HEARTLAND -> Triple(0.20f, 0.32f, 0.20f)
-            ShireTerrain.HIGHLAND -> Triple(0.22f, 0.24f, 0.30f)
-            ShireTerrain.COAST -> Triple(0.20f, 0.30f, 0.34f)
-            ShireTerrain.FOREST -> Triple(0.12f, 0.26f, 0.18f)
-            ShireTerrain.MARSH -> Triple(0.16f, 0.25f, 0.26f)
+    private fun updateBaseTerrainRgb(terrain: ShireTerrain, season: Season) {
+        when (terrain) {
+            ShireTerrain.HEARTLAND -> {
+                baseR = 0.20f
+                baseG = 0.32f
+                baseB = 0.20f
+            }
+            ShireTerrain.HIGHLAND -> {
+                baseR = 0.22f
+                baseG = 0.24f
+                baseB = 0.30f
+            }
+            ShireTerrain.COAST -> {
+                baseR = 0.20f
+                baseG = 0.30f
+                baseB = 0.34f
+            }
+            ShireTerrain.FOREST -> {
+                baseR = 0.12f
+                baseG = 0.26f
+                baseB = 0.18f
+            }
+            ShireTerrain.MARSH -> {
+                baseR = 0.16f
+                baseG = 0.25f
+                baseB = 0.26f
+            }
         }
-        return when (season) {
-            Season.SPRING -> Triple(base.first * 0.95f, base.second * 1.12f, base.third * 0.95f)
-            Season.SUMMER -> Triple(base.first * 1.08f, base.second * 1.04f, base.third * 0.90f)
-            Season.AUTUMN -> Triple(base.first * 1.18f, base.second * 0.94f, base.third * 0.85f)
-            Season.WINTER -> Triple(base.first + 0.12f, base.second + 0.14f, base.third + 0.18f)
+        when (season) {
+            Season.SPRING -> {
+                baseR *= 0.95f
+                baseG *= 1.12f
+                baseB *= 0.95f
+            }
+            Season.SUMMER -> {
+                baseR *= 1.08f
+                baseG *= 1.04f
+                baseB *= 0.90f
+            }
+            Season.AUTUMN -> {
+                baseR *= 1.18f
+                baseG *= 0.94f
+                baseB *= 0.85f
+            }
+            Season.WINTER -> {
+                baseR += 0.12f
+                baseG += 0.14f
+                baseB += 0.18f
+            }
         }
     }
 
@@ -262,5 +312,19 @@ class RealmMapPixmapRenderer {
 
         fun mapToWorldX(nx: Float): Float = MAP_LEFT + nx * MAP_W
         fun mapToWorldY(ny: Float): Float = MAP_BOTTOM + ny * MAP_H
+
+        fun computeMapSignature(state: CampaignState, highContrastBorders: Boolean): Long {
+            var h = 1469598103934665603L
+            h = (h xor state.scale.ordinal.toLong()) * 1099511628211L
+            h = (h xor state.season.ordinal.toLong()) * 1099511628211L
+            h = (h xor if (highContrastBorders) 1L else 0L) * 1099511628211L
+            val nodes = RealmMapCatalog.topology(state.scale).nodes
+            for (i in nodes.indices) {
+                val id = nodes[i].id
+                val s = state.shires[id] ?: continue
+                h = (h xor ((s.owner?.ordinal ?: 99).toLong() * 31L + id)) * 1099511628211L
+            }
+            return h
+        }
     }
 }

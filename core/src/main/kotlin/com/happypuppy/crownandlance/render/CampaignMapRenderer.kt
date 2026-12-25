@@ -8,12 +8,16 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.happypuppy.crownandlance.sim.BattlePreview
 import com.happypuppy.crownandlance.sim.CampaignScale
 import com.happypuppy.crownandlance.sim.CampaignState
+import com.happypuppy.crownandlance.sim.EdgeKind
+import com.happypuppy.crownandlance.sim.HouseId
 import com.happypuppy.crownandlance.sim.RealmMapCatalog
+import com.happypuppy.crownandlance.sim.RealmTopology
+import com.happypuppy.crownandlance.sim.Season
 import com.happypuppy.crownandlance.sim.UnitCosts
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
-import com.happypuppy.crownandlance.ui.HitRect
 import com.happypuppy.crownandlance.ui.UiTypography
+import java.util.EnumMap
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -24,8 +28,13 @@ class CampaignMapRenderer(
     private val mapPixmapRenderer: RealmMapPixmapRenderer,
     private val fontScaleFactor: Float,
 ) {
-    private val scratchColor = Color()
     private val layout = GlyphLayout()
+    private val houseColors = EnumMap<HouseId, Color>(HouseId::class.java).apply {
+        HouseId.entries.forEach { put(it, Color.valueOf(it.colorHex)) }
+    }
+    private val selectedHighlightColor = Color(0.133f, 0.827f, 0.933f, 0.24f)
+    private val scoutedShireFlags = BooleanArray(32)
+    private var lastScoutedStateRef: CampaignState? = null
 
     fun render(
         batch: SpriteBatch,
@@ -55,7 +64,7 @@ class CampaignMapRenderer(
             val selNode = topo.node(selectedShireId)
             val sx = RealmMapPixmapRenderer.mapToWorldX(selNode.centerX)
             val sy = RealmMapPixmapRenderer.mapToWorldY(selNode.centerY)
-            shapes.color = Color(0.133f, 0.827f, 0.933f, 0.24f)
+            shapes.color = selectedHighlightColor
             shapes.circle(sx, sy, 38f)
         }
 
@@ -87,14 +96,7 @@ class CampaignMapRenderer(
 
         // 3. Keeps, Heraldic Crests & Army Banners
         val activeHouse = state.activeHouse
-        val scoutedShires = if (activeHouse.scouts > 0) {
-            state.shires.keys.filter { sId ->
-                state.shires[sId]?.owner == activeHouse.id ||
-                    topo.neighborsOf(sId, state.season).any { state.shires[it]?.owner == activeHouse.id }
-            }.toSet()
-        } else {
-            emptySet()
-        }
+        updateScoutedFlags(state, topo)
 
         batch.begin()
         for (node in topo.nodes) {
@@ -113,8 +115,7 @@ class CampaignMapRenderer(
                 val bob = if (node.id == selectedShireId) sin(pulseTime * 4f) * 2f else 0f
                 batch.draw(sprites.crestFor(owner), cx + 6f, cy - 2f + bob, 24f, 24f)
 
-                scratchColor.set(Color.valueOf(owner.colorHex))
-                batch.color = scratchColor
+                batch.color = houseColors[owner]
                 batch.draw(sprites.mapBannerArmy, cx - 30f, cy - 22f, 22f, 22f)
             }
         }
@@ -137,7 +138,8 @@ class CampaignMapRenderer(
             val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
             val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
             val owner = shire.owner
-            val canSeeExact = owner == state.activeHouseId || owner == null || node.id in scoutedShires || activeHouse.scouts >= UnitCosts.MAX_SCOUTS
+            val isScouted = node.id in scoutedShireFlags.indices && scoutedShireFlags[node.id]
+            val canSeeExact = owner == state.activeHouseId || owner == null || isScouted || activeHouse.scouts >= UnitCosts.MAX_SCOUTS
             val countStr = if (canSeeExact) "${shire.garrison.totalUnits}" else "?"
 
             font.data.setScale(nameScale)
@@ -193,7 +195,8 @@ class CampaignMapRenderer(
             val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
             val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
             val owner = shire.owner
-            val canSeeExact = owner == state.activeHouseId || owner == null || node.id in scoutedShires || activeHouse.scouts >= UnitCosts.MAX_SCOUTS
+            val isScouted = node.id in scoutedShireFlags.indices && scoutedShireFlags[node.id]
+            val canSeeExact = owner == state.activeHouseId || owner == null || isScouted || activeHouse.scouts >= UnitCosts.MAX_SCOUTS
             val countStr = if (canSeeExact) "${shire.garrison.totalUnits}" else "?"
 
             GameUiPrimitives.drawCenteredText(
@@ -228,9 +231,12 @@ class CampaignMapRenderer(
             val ty = (RealmMapPixmapRenderer.mapToWorldY(to.centerY) + 52f).coerceIn(124f, 452f)
             GameUiPrimitives.enableAlphaBlend()
             shapes.begin(ShapeRenderer.ShapeType.Filled)
-            GameUiPrimitives.drawCard(
+            drawCardBox(
                 shapes,
-                HitRect(tx - 134f, ty - 22f, 268f, 44f),
+                tx - 134f,
+                ty - 22f,
+                268f,
+                44f,
                 fill = GameUiPalette.SURFACE_CARD,
                 border = GameUiPalette.ACCENT_PRIMARY,
                 radius = 12f,
@@ -251,5 +257,57 @@ class CampaignMapRenderer(
             )
             batch.end()
         }
+    }
+
+    private fun updateScoutedFlags(state: CampaignState, topo: RealmTopology) {
+        if (lastScoutedStateRef === state) return
+        lastScoutedStateRef = state
+        for (i in scoutedShireFlags.indices) {
+            scoutedShireFlags[i] = false
+        }
+        val activeHouse = state.activeHouse
+        if (activeHouse.scouts <= 0) return
+
+        val activeId = activeHouse.id
+        for (i in topo.nodes.indices) {
+            val id = topo.nodes[i].id
+            if (id in scoutedShireFlags.indices && state.shires[id]?.owner == activeId) {
+                scoutedShireFlags[id] = true
+            }
+        }
+        val isWinter = state.season == Season.WINTER
+        for (i in topo.edges.indices) {
+            val e = topo.edges[i]
+            if (e.kind == EdgeKind.WINTER_ICE && !isWinter) continue
+            if (state.shires[e.a]?.owner == activeId && e.b in scoutedShireFlags.indices) {
+                scoutedShireFlags[e.b] = true
+            }
+            if (state.shires[e.b]?.owner == activeId && e.a in scoutedShireFlags.indices) {
+                scoutedShireFlags[e.a] = true
+            }
+        }
+    }
+
+    private fun drawCardBox(
+        shapes: ShapeRenderer,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        fill: Color,
+        border: Color,
+        radius: Float,
+        borderWidth: Float = 2f,
+    ) {
+        GameUiPrimitives.drawRoundedRectFilled(
+            shapes,
+            x - borderWidth,
+            y - borderWidth,
+            w + borderWidth * 2f,
+            h + borderWidth * 2f,
+            radius + borderWidth,
+            border,
+        )
+        GameUiPrimitives.drawRoundedRectFilled(shapes, x, y, w, h, radius, fill)
     }
 }

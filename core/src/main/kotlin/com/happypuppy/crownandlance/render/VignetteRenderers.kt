@@ -30,7 +30,16 @@ class VignetteRenderers(
 ) {
     private val layout = GlyphLayout()
     private val scratchColor = Color()
+    private val hudSb = StringBuilder(64)
     private val sulfurColor = Color(0.95f, 0.85f, 0.25f, 1f)
+    private val joustGroundColor = Color(0.04f, 0.06f, 0.11f, 0.72f)
+    private val impactGlowColor = Color(0.961f, 0.620f, 0.043f, 0.35f)
+    private val impactInnerColor = Color(0.067f, 0.094f, 0.173f, 0.72f)
+    private val aimBackdropColor = Color(0.067f, 0.094f, 0.173f, 0.55f)
+    private val riposteHaloColor = Color(0.133f, 0.827f, 0.933f, 0.35f)
+    private val siegeGroundColor = Color(0.06f, 0.09f, 0.14f, 0.78f)
+    private val aimStubColor = Color(0.133f, 0.827f, 0.933f, 0.78f)
+    private val ghostDotColor = Color(0.961f, 0.620f, 0.043f, 0.72f)
 
     // Pooled trail particles (zero per-frame allocation)
     private val trailX = FloatArray(MAX_TRAIL)
@@ -81,7 +90,7 @@ class VignetteRenderers(
         // Ground shadow strip & tilt barrier highlight
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        shapes.color = Color(0.04f, 0.06f, 0.11f, 0.72f)
+        shapes.color = joustGroundColor
         shapes.rect(leftX, bottomY, worldW, 144f)
 
         if (engine.subPhase == JoustSubPhase.CHARGE) {
@@ -101,14 +110,14 @@ class VignetteRenderers(
             val cy = aimBox.y + aimBox.h * 0.5f
             // Impact timing ring
             if (engine.impactRingActive) {
-                shapes.color = Color(0.961f, 0.620f, 0.043f, 0.35f)
+                shapes.color = impactGlowColor
                 shapes.circle(cx, cy, 118f)
                 shapes.color = GameUiPalette.ROYAL_GOLD
                 shapes.circle(cx, cy, 98f)
-                shapes.color = Color(0.067f, 0.094f, 0.173f, 0.72f)
+                shapes.color = impactInnerColor
                 shapes.circle(cx, cy, 90f)
             } else {
-                shapes.color = Color(0.067f, 0.094f, 0.173f, 0.55f)
+                shapes.color = aimBackdropColor
                 shapes.circle(cx, cy, 102f)
             }
             shapes.end()
@@ -165,7 +174,7 @@ class VignetteRenderers(
             strikeActive -> GameUiPalette.ACCENT_PRIMARY
             else -> GameUiPalette.SURFACE_CARD
         }
-        val strikeContentColor = if (strikeActive && engine.impactRingActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY
+        val strikeContentColor = if (strikeActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY
         GameUiPrimitives.drawButton(shapes, strikeRect, strikeFill, GameUiPalette.BORDER_SUBTLE, 14f)
         CrownUiIcons.drawReticleIcon(
             shapes,
@@ -180,7 +189,7 @@ class VignetteRenderers(
         val meterX = 216f
         val meterY = 64f
         val meterW = 456f
-        GameUiPrimitives.drawCard(shapes, HitRect(meterX, meterY, meterW, 28f), radius = 10f)
+        drawCardBox(shapes, meterX, meterY, meterW, 28f, radius = 10f)
         val fillRatio = ((engine.chargeMomentum - 1f) / (JoustEngine.MAX_MOMENTUM - 1f)).coerceIn(0f, 1f)
         shapes.color = if (engine.spurPulseActive) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
         shapes.rect(meterX + 8f, meterY + 6f, (meterW - 16f) * (0.15f + fillRatio * 0.85f), 16f)
@@ -204,9 +213,18 @@ class VignetteRenderers(
             maxWidth = strikeRect.w - 56f,
         )
         val centerHudX = meterX + meterW * 0.5f
+        hudSb.setLength(0)
+        hudSb.append("TILT ").append(engine.roundNumber)
+            .append("/3  |  SCORE ").append(engine.playerScore)
+            .append(" - ").append(engine.rivalScore)
+            .append("  |  SPEED ")
+        val m100 = (engine.chargeMomentum * 100f + 0.5f).toInt()
+        hudSb.append(m100 / 100).append('.')
+            .append((m100 / 10) % 10)
+            .append(m100 % 10).append('x')
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
-            "TILT ${engine.roundNumber}/3  |  SCORE ${engine.playerScore} - ${engine.rivalScore}  |  SPEED ${"%.2f".format(engine.chargeMomentum)}x",
+            hudSb.toString(),
             centerHudX, 114f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             maxWidth = 570f,
             shadow = true,
@@ -258,7 +276,7 @@ class VignetteRenderers(
             GameUiPrimitives.enableAlphaBlend()
             shapes.begin(ShapeRenderer.ShapeType.Filled)
             if (engine.riposteWindowTimer > 0f) {
-                shapes.color = Color(0.133f, 0.827f, 0.933f, 0.35f)
+                shapes.color = riposteHaloColor
                 shapes.circle(heroWx + 55f, floorY + 75f, 56f)
             }
             if (enemy != null && enemy.behavior == EnemyBehavior.TELEGRAPH) {
@@ -311,21 +329,21 @@ class VignetteRenderers(
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         // Hero HP & Stamina
-        GameUiPrimitives.drawCard(shapes, HitRect(20f, 404f, 248f, 70f), radius = 10f)
+        drawCardBox(shapes, 20f, 404f, 248f, 70f, radius = 10f)
         shapes.color = GameUiPalette.ACCENT_DANGER
         shapes.rect(32f, 430f, 224f * (engine.heroHp / 100f), 12f)
         shapes.color = GameUiPalette.ACCENT_SUCCESS
         shapes.rect(32f, 412f, 224f * (engine.heroStamina / 100f), 10f)
 
         // Alarm Bell Progress
-        GameUiPrimitives.drawCard(shapes, HitRect(298f, 410f, 364f, 60f), radius = 10f)
+        drawCardBox(shapes, 298f, 410f, 364f, 60f, radius = 10f)
         shapes.color = if (engine.alarmProgress > 0.75f) GameUiPalette.ACCENT_DANGER else GameUiPalette.ACCENT_WARN
         shapes.rect(312f, 420f, 336f * engine.alarmProgress, 14f)
 
         // Enemy HP
         val enemy = engine.currentEnemy
         if (enemy != null) {
-            GameUiPrimitives.drawCard(shapes, HitRect(688f, 404f, 250f, 70f), radius = 10f)
+            drawCardBox(shapes, 688f, 404f, 250f, 70f, radius = 10f)
             shapes.color = GameUiPalette.ACCENT_WARN
             shapes.rect(700f, 422f, 226f * (enemy.hp.toFloat() / enemy.maxHp), 14f)
         }
@@ -420,7 +438,7 @@ class VignetteRenderers(
         // Ground strip + Short aiming stub + Ghost dot + Trail
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        shapes.color = Color(0.06f, 0.09f, 0.14f, 0.78f)
+        shapes.color = siegeGroundColor
         shapes.rect(leftX, bottomY, worldW, SiegeEngine.GROUND_Y - bottomY + 14f)
 
         // Short 0.45s aiming stub (never gives away full target path)
@@ -428,7 +446,7 @@ class VignetteRenderers(
         val spd = 290f + engine.aimPower * 4.2f
         val vx0 = cos(rad) * spd
         val vy0 = sin(rad) * spd
-        shapes.color = Color(0.133f, 0.827f, 0.933f, 0.78f)
+        shapes.color = aimStubColor
         for (i in 1..6) {
             val t = i * 0.065f
             val sx = SiegeEngine.CATAPULT_X + vx0 * t
@@ -440,7 +458,7 @@ class VignetteRenderers(
         val gx = engine.lastShotGhostX
         val gy = engine.lastShotGhostY
         if (gx != null && gy != null) {
-            shapes.color = Color(0.961f, 0.620f, 0.043f, 0.72f)
+            shapes.color = ghostDotColor
             shapes.circle(gx, gy, 7f)
         }
 
@@ -454,7 +472,8 @@ class VignetteRenderers(
         }
         for (i in 0 until MAX_TRAIL) {
             if (trailAlpha[i] > 0.02f) {
-                shapes.color = Color(0.95f, 0.75f, 0.35f, trailAlpha[i])
+                scratchColor.set(0.95f, 0.75f, 0.35f, trailAlpha[i])
+                shapes.color = scratchColor
                 shapes.circle(trailX[i], trailY[i], 4f * trailAlpha[i])
                 trailAlpha[i] = (trailAlpha[i] - dt * 1.4f).coerceAtLeast(0f)
             }
@@ -488,7 +507,7 @@ class VignetteRenderers(
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         // Top Castle integrity card
-        GameUiPrimitives.drawCard(shapes, HitRect(566f, 380f, 372f, 100f), radius = 12f)
+        drawCardBox(shapes, 566f, 380f, 372f, 100f, radius = 12f)
         shapes.color = GameUiPalette.ACCENT_PRIMARY
         shapes.rect(582f, 442f, 162f * (engine.outerWallHp / 100f), 11f)
         shapes.color = GameUiPalette.ACCENT_WARN
@@ -499,7 +518,7 @@ class VignetteRenderers(
         shapes.rect(762f, 394f, 162f * (engine.garrisonMorale / 100f), 11f)
 
         // Wind Banner
-        GameUiPrimitives.drawCard(shapes, HitRect(256f, 430f, 286f, 48f), radius = 10f)
+        drawCardBox(shapes, 256f, 430f, 286f, 48f, radius = 10f)
         if (engine.wind > 0.5f) {
             CrownUiIcons.drawForwardArrowIcon(shapes, 279f, 454f, GameUiPalette.ACCENT_PRIMARY, scale = 0.78f)
         } else if (engine.wind < -0.5f) {
@@ -604,6 +623,29 @@ class VignetteRenderers(
             maxWidth = looseRect.w - 16f,
         )
         batch.end()
+    }
+
+    private fun drawCardBox(
+        shapes: ShapeRenderer,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        fill: Color = GameUiPalette.SURFACE_CARD,
+        border: Color = GameUiPalette.BORDER_SUBTLE,
+        radius: Float = 10f,
+        borderWidth: Float = 2f,
+    ) {
+        GameUiPrimitives.drawRoundedRectFilled(
+            shapes,
+            x - borderWidth,
+            y - borderWidth,
+            w + borderWidth * 2f,
+            h + borderWidth * 2f,
+            radius + borderWidth,
+            border,
+        )
+        GameUiPrimitives.drawRoundedRectFilled(shapes, x, y, w, h, radius, fill)
     }
 
     companion object {
