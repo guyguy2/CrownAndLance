@@ -22,6 +22,27 @@ class R8AndEdgeToEdgeGuardTest {
             "AndroidLauncher must use sensorLandscape orientation",
             manifestXml.contains("sensorLandscape"),
         )
+        assertTrue(
+            "AndroidManifest.xml must declare android:appCategory=\"game\"",
+            manifestXml.contains("android:appCategory=\"game\""),
+        )
+        assertTrue(
+            "AndroidLauncher configChanges must include smallestScreenSize",
+            manifestXml.contains("smallestScreenSize"),
+        )
+    }
+
+    @Test
+    fun iosInfoPlistEnforcesMinimumOs15AndArm64() {
+        val plistXml = File(resolveAppDir(), "../ios/Info.plist.xml").readText()
+        val minOsMatch = Regex("<key>MinimumOSVersion</key>\\s*<string>(\\d+)(?:\\.\\d+)*</string>").find(plistXml)
+        val minOsMajor = minOsMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        assertTrue("ios/Info.plist.xml MinimumOSVersion ($minOsMajor) must be >= 15.0", minOsMajor >= 15)
+        assertTrue(
+            "ios/Info.plist.xml must require arm64 in UIRequiredDeviceCapabilities",
+            Regex("<key>UIRequiredDeviceCapabilities</key>\\s*<array>[^<]*<string>arm64</string>", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(plistXml),
+        )
     }
 
     @Test

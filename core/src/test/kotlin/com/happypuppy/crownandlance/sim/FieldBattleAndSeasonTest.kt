@@ -102,4 +102,69 @@ class FieldBattleAndSeasonTest {
         assertTrue(result.battleOutcome!!.defenderEliminated)
         assertTrue(result.state.houses.getValue(HouseId.BLACKFEN).eliminated)
     }
+
+    @Test
+    fun seasonWrapIncomeUsesNewSeasonAndEventForPlayerOne() {
+        // Pick a seed where wrapping from Spring to Summer rolls null (calm) so +1g plains/coast bonus applies cleanly
+        val calmSeed = (1L..100L).first { seed ->
+            var probe = CampaignEngine.newCampaign(
+                CampaignSetupConfig(scale = CampaignScale.QUICK_CROWN, humanHouses = listOf(HouseId.ASHFORD)),
+            )
+            val r = SplitMix64(seed)
+            repeat(probe.turnOrder.size) { probe = CampaignEngine.endTurn(probe, r) }
+            probe.season == Season.SUMMER && probe.activeEvent == null
+        }
+
+        var state = CampaignEngine.newCampaign(
+            CampaignSetupConfig(scale = CampaignScale.QUICK_CROWN, humanHouses = listOf(HouseId.ASHFORD)),
+        )
+        val springIncome = CampaignEngine.computeHouseTurnIncome(state, HouseId.ASHFORD)
+        val goldBeforeWrap = state.houses.getValue(HouseId.ASHFORD).gold
+        val rng = SplitMix64(calmSeed)
+        repeat(state.turnOrder.size) { state = CampaignEngine.endTurn(state, rng) }
+
+        assertEquals(Season.SUMMER, state.season)
+        assertEquals(HouseId.ASHFORD, state.activeHouseId)
+        val expectedSummerIncome = CampaignEngine.computeHouseTurnIncome(state, HouseId.ASHFORD)
+        val collected = state.houses.getValue(HouseId.ASHFORD).gold - goldBeforeWrap
+        assertEquals(expectedSummerIncome, collected)
+        assertTrue("Expected Summer income ($collected) > Spring income ($springIncome)", collected > springIncome)
+    }
+
+    @Test
+    fun briarwoodSignalGrantsFavorToAllHumanHousesInTurnOrder() {
+        val signalSeed = (1L..200L).first { seed ->
+            var probe = CampaignEngine.newCampaign(
+                CampaignSetupConfig(
+                    scale = CampaignScale.QUICK_CROWN,
+                    humanHouses = listOf(HouseId.ASHFORD, HouseId.HIGHKEEP),
+                ),
+            )
+            val r = SplitMix64(seed)
+            repeat(probe.turnOrder.size) { probe = CampaignEngine.endTurn(probe, r) }
+            probe.activeEvent == HeraldEvent.BRIARWOOD_SIGNAL
+        }
+
+        var state = CampaignEngine.newCampaign(
+            CampaignSetupConfig(
+                scale = CampaignScale.QUICK_CROWN,
+                humanHouses = listOf(HouseId.ASHFORD, HouseId.HIGHKEEP),
+            ),
+        )
+        val p1FavorBefore = state.houses.getValue(HouseId.ASHFORD).favor
+        val p2FavorBefore = state.houses.getValue(HouseId.HIGHKEEP).favor
+        val rng = SplitMix64(signalSeed)
+
+        // Complete full round to wrap into Briarwood Signal season on P1's turn
+        repeat(state.turnOrder.size) { state = CampaignEngine.endTurn(state, rng) }
+        assertEquals(HeraldEvent.BRIARWOOD_SIGNAL, state.activeEvent)
+        assertEquals(HouseId.ASHFORD, state.activeHouseId)
+        assertEquals(p1FavorBefore + 1, state.houses.getValue(HouseId.ASHFORD).favor)
+
+        // Advance from P1 to P2 within the same Briarwood Signal season
+        state = CampaignEngine.endTurn(state, rng)
+        assertEquals(HeraldEvent.BRIARWOOD_SIGNAL, state.activeEvent)
+        assertEquals(HouseId.HIGHKEEP, state.activeHouseId)
+        assertEquals(p2FavorBefore + 1, state.houses.getValue(HouseId.HIGHKEEP).favor)
+    }
 }

@@ -96,7 +96,9 @@ class JoustEngine(
         val dt = rawDt.coerceIn(0f, 0.05f)
         accumulator += dt
         var substeps = 0
-        while (accumulator >= STEP && substeps < MAX_SUBSTEPS) {
+        while (accumulator >= STEP && substeps < MAX_SUBSTEPS &&
+            subPhase != JoustSubPhase.ROUND_RESULT && subPhase != JoustSubPhase.MATCH_OVER
+        ) {
             fixedTick(STEP)
             accumulator -= STEP
             substeps++
@@ -199,6 +201,7 @@ class JoustEngine(
     }
 
     private fun resolveTilt(onTimeStrike: Boolean): JoustRoundSummary {
+        accumulator = 0f
         val zone = evaluateHitZone(effectiveX, effectiveY, onTimeStrike)
         val rivalAccuracy = (0.35f + rivalHouse.jousting * 0.055f).coerceIn(0.25f, 0.85f)
         val rivalRoll = rng.nextFloat()
@@ -269,6 +272,8 @@ class JoustEngine(
         reticuleY = 0f
         spamPenaltySway = 0f
         lastSpurGood = null
+        lastSpurTapTime = -10f
+        accumulator = 0f
         impactRingActive = false
         strikePressedThisRound = false
         subPhase = JoustSubPhase.CHARGE

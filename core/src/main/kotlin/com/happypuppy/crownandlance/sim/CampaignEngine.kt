@@ -38,29 +38,29 @@ object CampaignEngine {
 
         val houses = LinkedHashMap<HouseId, HouseState>(turnOrder.size)
         val startingSlots = startingShiresFor(config.scale)
+        val assignedByHouse = LinkedHashMap<HouseId, List<Int>>(turnOrder.size)
 
+        // Pass 1: assign primary shires so no house can overwrite another house's home shire
         turnOrder.forEachIndexed { idx, houseId ->
             val isHuman = houseId in humanHouses
             val assignedIds = startingSlots[houseId]
                 ?: listOf(topo.nodes[idx % topo.nodes.size].id)
+            assignedByHouse[houseId] = assignedIds
             val primaryShireId = assignedIds.first()
-            assignedIds.forEachIndexed { sIdx, shireId ->
-                if (shireId in shires) {
-                    val hasKeep = sIdx == 0 || (houseId == HouseId.HIGHKEEP && sIdx == 0)
-                    val initialFoot = when (houseId) {
-                        HouseId.HIGHKEEP -> 10
-                        HouseId.DREADSTONE -> 9
-                        else -> 8
-                    }
-                    val initialKnights = if (houseId == HouseId.IRONHORN) 3 else 2
-                    val initialCatapults = if (houseId == HouseId.DREADSTONE && sIdx == 0) 1 else 0
-                    shires[shireId] = ShireState(
-                        nodeId = shireId,
-                        owner = houseId,
-                        hasKeep = hasKeep,
-                        garrison = ArmyRoster(initialFoot, initialKnights, initialCatapults),
-                    )
+            if (primaryShireId in shires) {
+                val initialFoot = when (houseId) {
+                    HouseId.HIGHKEEP -> 10
+                    HouseId.DREADSTONE -> 9
+                    else -> 8
                 }
+                val initialKnights = if (houseId == HouseId.IRONHORN) 3 else 2
+                val initialCatapults = if (houseId == HouseId.DREADSTONE) 1 else 0
+                shires[primaryShireId] = ShireState(
+                    nodeId = primaryShireId,
+                    owner = houseId,
+                    hasKeep = true,
+                    garrison = ArmyRoster(initialFoot, initialKnights, initialCatapults),
+                )
             }
             val startGold = when (houseId) {
                 HouseId.ASHFORD -> 45
@@ -80,6 +80,27 @@ object CampaignEngine {
                 scouts = 0,
                 homeShireId = primaryShireId,
             )
+        }
+
+        // Pass 2: assign secondary shires only if unoccupied
+        for ((houseId, assignedIds) in assignedByHouse) {
+            assignedIds.drop(1).forEach { shireId ->
+                val existing = shires[shireId]
+                if (existing != null && existing.owner == null) {
+                    val initialFoot = when (houseId) {
+                        HouseId.HIGHKEEP -> 10
+                        HouseId.DREADSTONE -> 9
+                        else -> 8
+                    }
+                    val initialKnights = if (houseId == HouseId.IRONHORN) 3 else 2
+                    shires[shireId] = ShireState(
+                        nodeId = shireId,
+                        owner = houseId,
+                        hasKeep = false,
+                        garrison = ArmyRoster(initialFoot, initialKnights, 0),
+                    )
+                }
+            }
         }
 
         // For Quick Crown 10-shire layout, assign Ashford's second central shire if Ashford is active
@@ -119,7 +140,7 @@ object CampaignEngine {
     private fun startingShiresFor(scale: CampaignScale): Map<HouseId, List<Int>> = when (scale) {
         CampaignScale.QUICK_CROWN -> mapOf(
             HouseId.ASHFORD to listOf(0, 1),
-            HouseId.HIGHKEEP to listOf(2, 3),
+            HouseId.HIGHKEEP to listOf(2),
             HouseId.THORN to listOf(3),
             HouseId.IRONHORN to listOf(4, 5),
             HouseId.DREADSTONE to listOf(6),
@@ -132,7 +153,7 @@ object CampaignEngine {
             HouseId.HIGHKEEP to listOf(2, 5),
             HouseId.THORN to listOf(3),
             HouseId.IRONHORN to listOf(6, 7),
-            HouseId.DREADSTONE to listOf(11, 12),
+            HouseId.DREADSTONE to listOf(11),
             HouseId.BLACKFEN to listOf(15, 16),
             HouseId.DEVANE to listOf(13, 14),
             HouseId.FROSTFORD to listOf(12, 17),
@@ -756,6 +777,26 @@ object CampaignEngine {
             )
         }
 
+        if (state.houses.values.any { it.isHuman } &&
+            livingHouses.isNotEmpty() &&
+            livingHouses.none { it.isHuman }
+        ) {
+            val winner = livingHouses.maxWith(
+                compareBy<HouseState>(
+                    { h -> state.shires.values.count { it.owner == h.id } },
+                    { it.fame },
+                    { it.gold },
+                ),
+            )
+            return state.copy(
+                victory = VictoryState(
+                    winner = winner.id,
+                    reason = VictoryReason.ALL_HUMANS_FALLEN,
+                    score = computeCampaignScore(state, winner),
+                ),
+            )
+        }
+
         for (house in livingHouses) {
             val held = state.shires.values.count { it.owner == house.id }
             val ratio = held.toFloat() / totalShires.toFloat()
@@ -803,6 +844,11 @@ object CampaignEngine {
             turnNumber += 1
             season = Season.entries[(season.ordinal + 1) % Season.entries.size]
             activeEvent = rollHeraldEvent(rng)
+            working = working.copy(
+                turnNumber = turnNumber,
+                season = season,
+                activeEvent = activeEvent,
+            )
         }
 
         // Collect income for the upcoming active house & recover wounded state
@@ -813,7 +859,7 @@ object CampaignEngine {
         houses[upcomingId] = upcoming.copy(
             gold = upcoming.gold + income,
             woundedTurns = (upcoming.woundedTurns - 1).coerceAtLeast(0),
-            favor = if (wrappedSeason && activeEvent == HeraldEvent.BRIARWOOD_SIGNAL && upcoming.isHuman) {
+            favor = if (working.activeEvent == HeraldEvent.BRIARWOOD_SIGNAL && upcoming.isHuman) {
                 (upcoming.favor + 1).coerceAtMost(MAX_FAVOR)
             } else {
                 upcoming.favor

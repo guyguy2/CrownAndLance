@@ -125,4 +125,78 @@ class PassAndPlayAndVictoryTest {
         val score = CampaignEngine.computeCampaignScore(state, state.activeHouse)
         assertTrue(score > 0)
     }
+
+    @Test
+    fun allHousesStartWithDisjointHomeShireAcrossScalesAndLineups() {
+        val configs = listOf(
+            CampaignSetupConfig(
+                scale = CampaignScale.QUICK_CROWN,
+                humanHouses = listOf(HouseId.THORN, HouseId.HIGHKEEP),
+            ),
+            CampaignSetupConfig(
+                scale = CampaignScale.QUICK_CROWN,
+                humanHouses = listOf(HouseId.ASHFORD, HouseId.HIGHKEEP, HouseId.THORN, HouseId.IRONHORN),
+            ),
+            CampaignSetupConfig(
+                scale = CampaignScale.GRAND_REALM,
+                humanHouses = listOf(HouseId.ASHFORD),
+            ),
+            CampaignSetupConfig(
+                scale = CampaignScale.GRAND_REALM,
+                humanHouses = listOf(HouseId.ASHFORD, HouseId.HIGHKEEP, HouseId.THORN, HouseId.IRONHORN),
+            ),
+        )
+        for (config in configs) {
+            val state = CampaignEngine.newCampaign(config)
+            for (houseId in state.turnOrder) {
+                val house = state.houses.getValue(houseId)
+                val ownedCount = state.shires.values.count { it.owner == houseId }
+                assertTrue(
+                    "${config.scale} ${config.humanHouses}: $houseId must own >= 1 shire",
+                    ownedCount >= 1,
+                )
+                assertEquals(
+                    "${config.scale} ${config.humanHouses}: $houseId must own homeShireId ${house.homeShireId}",
+                    houseId,
+                    state.shires.getValue(house.homeShireId).owner,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun allHumansFallenCrownedHighestScoringAiBaronAndRoundTripsSaveCodec() {
+        val base = CampaignEngine.newCampaign(
+            CampaignSetupConfig(
+                scale = CampaignScale.QUICK_CROWN,
+                humanHouses = listOf(HouseId.ASHFORD),
+            ),
+        )
+        val shires = base.shires.mapValues { (id, s) ->
+            when {
+                s.owner == HouseId.ASHFORD -> s.copy(owner = HouseId.DREADSTONE)
+                id == 7 -> s.copy(owner = HouseId.BLACKFEN)
+                else -> s
+            }
+        }
+        val houses = base.houses.mapValues { (id, h) ->
+            when (id) {
+                HouseId.ASHFORD -> h.copy(eliminated = true)
+                HouseId.DREADSTONE -> h.copy(eliminated = false, fame = 6)
+                HouseId.BLACKFEN -> h.copy(eliminated = false, fame = 3)
+                else -> h.copy(eliminated = true)
+            }
+        }
+        val evaluated = CampaignEngine.evaluateVictory(base.copy(shires = shires, houses = houses))
+        val victory = evaluated.victory
+        assertNotNull(victory)
+        assertFalse(victory!!.winner.isPlayable)
+        assertEquals(HouseId.DREADSTONE, victory.winner)
+        assertEquals(VictoryReason.ALL_HUMANS_FALLEN, victory.reason)
+
+        val encoded = CrownSaveCodec.encodeCampaign(evaluated)
+        val decoded = CrownSaveCodec.decodeCampaign(encoded)
+        assertNotNull(decoded)
+        assertEquals(victory, decoded!!.victory)
+    }
 }

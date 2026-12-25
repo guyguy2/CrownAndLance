@@ -117,4 +117,73 @@ class JoustEngineTest {
         assertEquals(base.houses.getValue(HouseId.ASHFORD).fame + 3, after.houses.getValue(HouseId.ASHFORD).fame)
         assertEquals(base.houses.getValue(HouseId.ASHFORD).gold + 22, after.houses.getValue(HouseId.ASHFORD).gold)
     }
+
+    @Test
+    fun spurTapCooldownResetsBetweenRounds() {
+        // Find a deterministic seed where Round 1 ends in ROUND_RESULT (no unhorsing)
+        val nonUnhorsingSeed = (1L..50L).first { seed ->
+            val probe = JoustEngine(HouseId.ASHFORD, HouseId.DEVANE, JoustWager.FAME, Season.SUMMER, seed = seed)
+            for (i in 0 until 125) probe.step(1f / 60f)
+            for (i in 0 until 65) probe.step(1f / 60f)
+            probe.setAim(JoustEngine.PAULDRON_CENTER_X - probe.swayOffsetX, JoustEngine.PAULDRON_CENTER_Y - probe.swayOffsetY)
+            probe.pressStrike()
+            probe.subPhase == JoustSubPhase.ROUND_RESULT
+        }
+
+        val engine = JoustEngine(HouseId.ASHFORD, HouseId.DEVANE, JoustWager.FAME, Season.SUMMER, seed = nonUnhorsingSeed)
+        // Step to t ~ 2.08s (125 ticks of 1/60s = 2.0833s), inside valid pulse window near end of Round 1 charge
+        for (i in 0 until 125) engine.step(1f / 60f)
+        assertEquals(JoustSubPhase.CHARGE, engine.subPhase)
+        assertTrue("Expected spurPulseActive near t=2.08s", engine.spurPulseActive)
+        assertTrue("Expected Round 1 late spur tap to succeed", engine.tapSpur())
+
+        // Advance into impact ring and finish Round 1 without unhorsing
+        for (i in 0 until 65) engine.step(1f / 60f)
+        engine.setAim(JoustEngine.PAULDRON_CENTER_X - engine.swayOffsetX, JoustEngine.PAULDRON_CENTER_Y - engine.swayOffsetY)
+        engine.pressStrike()
+        assertEquals(JoustSubPhase.ROUND_RESULT, engine.subPhase)
+
+        // Start Round 2 and tap at the very first spur pulse window (t ~ 0.02s)
+        assertTrue(engine.startNextRound())
+        assertEquals(2, engine.roundNumber)
+        assertEquals(1.0f, engine.chargeMomentum, 0.0001f)
+        engine.step(1f / 60f)
+        assertTrue("Expected spurPulseActive near start of Round 2", engine.spurPulseActive)
+        assertTrue("Expected Round 2 opening spur tap to succeed (cooldown reset)", engine.tapSpur())
+        assertTrue(engine.chargeMomentum > 1.0f)
+    }
+
+    @Test
+    fun timeoutResolutionAcrossLargeFrameRunsOnlyOnce() {
+        val nonUnhorsingSeed = (1L..50L).first { seed ->
+            val probe = JoustEngine(HouseId.ASHFORD, HouseId.DEVANE, JoustWager.FAME, Season.SUMMER, seed = seed)
+            probe.setAim(80f, 80f) // ensure clean miss for player
+            for (i in 0 until 215) probe.step(1f / 60f)
+            probe.step(0.05f)
+            probe.subPhase == JoustSubPhase.ROUND_RESULT
+        }
+
+        val engine = JoustEngine(HouseId.ASHFORD, HouseId.DEVANE, JoustWager.FAME, Season.SUMMER, seed = nonUnhorsingSeed)
+        engine.setAim(80f, 80f)
+        // 215 ticks of 1/60s = 3.5833s, just before ROUND_IMPACT_END_SECONDS (3.60f)
+        for (i in 0 until 215) engine.step(1f / 60f)
+        assertEquals(JoustSubPhase.AIM_IMPACT, engine.subPhase)
+        assertEquals(0, engine.playerScore)
+        assertEquals(0, engine.rivalScore)
+
+        // Single 0.05s frame covers 3 substeps crossing 3.60s; must resolve tilt only once
+        engine.step(0.05f)
+        assertEquals(JoustSubPhase.ROUND_RESULT, engine.subPhase)
+        assertEquals(1, engine.roundNumber)
+        val summary = engine.lastRoundSummary
+        assertNotNull(summary)
+        assertEquals(summary!!.playerZone.points, engine.playerScore)
+        assertEquals(summary.rivalZone.points, engine.rivalScore)
+
+        // Subsequent step while in ROUND_RESULT must remain a no-op
+        engine.step(0.05f)
+        assertEquals(JoustSubPhase.ROUND_RESULT, engine.subPhase)
+        assertEquals(summary.playerZone.points, engine.playerScore)
+        assertEquals(summary.rivalZone.points, engine.rivalScore)
+    }
 }

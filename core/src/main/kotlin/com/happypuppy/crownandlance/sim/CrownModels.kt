@@ -314,6 +314,7 @@ data class VictoryState(
 enum class VictoryReason(val label: String) {
     CONQUEST("Total Conquest of Eldermere"),
     ROYAL_MANDATE("Royal Mandate Coronation"),
+    ALL_HUMANS_FALLEN("Rival Baron Claims the Throne"),
 }
 
 enum class JoustWager(val label: String) {
