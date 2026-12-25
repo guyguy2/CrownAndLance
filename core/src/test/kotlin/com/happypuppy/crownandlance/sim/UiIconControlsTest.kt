@@ -76,6 +76,11 @@ class UiIconControlsTest {
             "raid_tap_high",
             "raid_tap_mid",
             "raid_tap_low",
+            "settings_music",
+            "settings_sfx",
+            "settings_haptics",
+            "settings_reduced_motion",
+            "coronation_main_menu",
         )
         for (id in tier2IconAndLabelIds) {
             val spec = CrownUiControls.byId(id)
@@ -93,6 +98,7 @@ class UiIconControlsTest {
             ControlBounds(52f, 40f, 856f, 464f),   // Settings
             ControlBounds(120f, 64f, 720f, 412f),  // About
             ControlBounds(80f, 62f, 800f, 416f),   // Hall of Fame
+            ControlBounds(80f, 44f, 800f, 452f),   // Help / Simple Info modal
         )
         for (card in dismissibleCards) {
             val close = CrownUiControls.modalCloseBounds(card.x, card.y, card.w, card.h)
@@ -171,5 +177,36 @@ class UiIconControlsTest {
                 row[i + 1].x - row[i].right >= minGap - 0.01f,
             )
         }
+    }
+
+    @Test
+    fun settingsIconsMutedStatesAndArrowHygieneHold() {
+        var dir: java.io.File = java.io.File(requireNotNull(System.getProperty("user.dir"))).canonicalFile
+        while (dir.parentFile != null && !java.io.File(dir, "settings.gradle.kts").exists()) {
+            dir = requireNotNull(dir.parentFile)
+        }
+        val iconsSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/ui/CrownUiIcons.kt").readText()
+        val hudSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/ui/CrownHudAndModals.kt").readText()
+        val vignetteSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/render/VignetteRenderers.kt").readText()
+
+        for (fn in listOf("fun drawSpeakerIcon(", "fun drawMusicNoteIcon(", "fun drawHapticsIcon(", "fun drawMotionIcon(")) {
+            assertTrue("Missing $fn in CrownUiIcons.kt", iconsSrc.contains(fn))
+        }
+        assertTrue("Music row must wire muted = !on", hudSrc.contains("drawMusicNoteIcon(") && hudSrc.contains("muted = !on"))
+        assertTrue("Sound Effects row must wire drawSpeakerIcon", hudSrc.contains("drawSpeakerIcon("))
+        assertTrue("Haptics row must wire drawHapticsIcon", hudSrc.contains("drawHapticsIcon("))
+        assertTrue("Reduced Motion row must wire reduced = on", hudSrc.contains("drawMotionIcon(") && hudSrc.contains("reduced = on"))
+        assertTrue("Coronation MAIN MENU must pair drawHomeIcon", hudSrc.contains("drawHomeIcon("))
+
+        val rawArrowRegex = Regex("\"[^\"\\r\\n]*(->|<-)[^\"\\r\\n]*\"")
+        assertFalse("Raw ASCII arrow in CrownHudAndModals.kt", rawArrowRegex.containsMatchIn(hudSrc))
+        assertFalse("Raw ASCII arrow in VignetteRenderers.kt", rawArrowRegex.containsMatchIn(vignetteSrc))
+
+        // Settings 2-column grid keeps >= 8u gaps horizontally and vertically
+        val col0 = ControlBounds(92f, 376f, 382f, 50f)
+        val col1 = ControlBounds(92f + 394f, 376f, 382f, 50f)
+        val rowBelow = ControlBounds(92f, 376f - 58f, 382f, 50f)
+        assertTrue("Horizontal gap >= 8u", col1.x - col0.right >= CrownUiControls.MIN_GAP)
+        assertTrue("Vertical gap >= 8u", col0.y - rowBelow.top >= CrownUiControls.MIN_GAP)
     }
 }

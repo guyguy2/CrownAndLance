@@ -1005,7 +1005,7 @@ class CrownHudAndModals(
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "MARCH: $fromName -> $toName", 480f, 408f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 660f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "MARCH: $fromName TO $toName", 480f, 408f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 660f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             "Odds: ${prompt.preview.oddsLabel.label} (${prompt.preview.attackScore.toInt()} vs ${prompt.preview.defenseScore.toInt()})",
@@ -1042,11 +1042,12 @@ class CrownHudAndModals(
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
+        addModalCloseBtn(shapes, card)
         addBtn(shapes, okBtn, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.CloseModal)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, title, 480f, 454f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 760f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, title, 480f, 454f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = card.w - 148f)
         var cursorY = 406f
         lines.take(5).forEach { line ->
             val blockH = GameUiPrimitives.drawWrappedCenteredText(
@@ -1165,13 +1166,27 @@ class CrownHudAndModals(
             val col = idx % 2
             val row = idx / 2
             val r = HitRect(92f + col * 394f, 376f - row * 58f, 382f, 50f)
+            val rowFill = if (on) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_HUD
             addBtn(
                 shapes,
                 r,
-                if (on) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_HUD,
+                rowFill,
                 if (on) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.BORDER_SUBTLE,
                 HudAction.ToggleSetting(idx),
             )
+            val iconX = r.x + 26f
+            val iconY = r.y + r.h * 0.5f
+            val iconColor = when (idx) {
+                0, 1, 2 -> if (on) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.TEXT_SECONDARY
+                7 -> if (on) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.TEXT_SECONDARY
+                else -> GameUiPalette.TEXT_PRIMARY
+            }
+            when (idx) {
+                0 -> CrownUiIcons.drawMusicNoteIcon(shapes, iconX, iconY, iconColor, muted = !on, scale = 0.92f)
+                1 -> CrownUiIcons.drawSpeakerIcon(shapes, iconX, iconY, iconColor, muted = !on, scale = 0.92f)
+                2 -> CrownUiIcons.drawHapticsIcon(shapes, iconX, iconY, iconColor, rowFill, muted = !on, scale = 0.92f)
+                7 -> CrownUiIcons.drawMotionIcon(shapes, iconX, iconY, iconColor, reduced = on, scale = 0.92f)
+            }
         }
         addBtn(shapes, resetBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.RequestResetSave)
         shapes.end()
@@ -1183,7 +1198,10 @@ class CrownHudAndModals(
             val row = idx / 2
             val x = 92f + col * 394f
             val y = 376f - row * 58f + 25f
-            GameUiPrimitives.drawLeftText(batch, font, layout, name, x + 16f, y, fontScaleFactor * UiTypography.BUTTON, maxWidth = 286f)
+            val hasIcon = idx == 0 || idx == 1 || idx == 2 || idx == 7
+            val labelX = if (hasIcon) x + 48f else x + 16f
+            val labelMaxW = if (hasIcon) 252f else 286f
+            GameUiPrimitives.drawLeftText(batch, font, layout, name, labelX, y, fontScaleFactor * UiTypography.BUTTON, maxWidth = labelMaxW)
             GameUiPrimitives.drawRightText(
                 batch, font, layout, if (on) "ON" else "OFF",
                 x + 364f, y, fontScaleFactor * UiTypography.BUTTON,
@@ -1382,10 +1400,21 @@ class CrownHudAndModals(
 
         val card = HitRect(150f, 78f, 660f, 384f)
         val menuBtn = HitRect(340f, 108f, 280f, 58f)
+        val menuText = "MAIN MENU"
+        val menuScale = fontScaleFactor * UiTypography.CTA
+        font.data.setScale(menuScale)
+        layout.setText(font, menuText)
+        val menuIconW = 24f
+        val menuIconGap = 12f
+        val menuGroupW = menuIconW + menuIconGap + layout.width
+        val menuStartX = menuBtn.x + (menuBtn.w - menuGroupW) * 0.5f
+        val menuCenterY = menuBtn.y + menuBtn.h * 0.5f
+
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ROYAL_GOLD, 18f)
         addBtn(shapes, menuBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.BackToTitle)
+        CrownUiIcons.drawHomeIcon(shapes, menuStartX + menuIconW * 0.5f, menuCenterY, GameUiPalette.BG_CANVAS, GameUiPalette.ROYAL_GOLD, scale = 0.88f)
         shapes.end()
 
         batch.begin()
@@ -1393,7 +1422,7 @@ class CrownHudAndModals(
         GameUiPrimitives.drawCenteredText(batch, font, layout, "ALL HAIL ${v.winner.lordName.uppercase()}!", 480f, 336f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 620f)
         GameUiPrimitives.drawCenteredText(batch, font, layout, v.reason.label, 480f, 284f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ACCENT_SUCCESS, maxWidth = 620f)
         GameUiPrimitives.drawCenteredText(batch, font, layout, "Turns: ${state.turnNumber}  |  Final Score: ${v.score}", 480f, 232f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY, maxWidth = 620f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "MAIN MENU", 480f, menuBtn.y + 29f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
+        GameUiPrimitives.drawLeftText(batch, font, layout, menuText, menuStartX + menuIconW + menuIconGap, menuCenterY, menuScale, GameUiPalette.BG_CANVAS)
         batch.end()
     }
 }

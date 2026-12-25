@@ -72,6 +72,11 @@ object CrownUiControls {
         UiControlSpec("raid_tap_high", "Parry high strike", ButtonPresentation.ICON_AND_LABEL, 78f, 50f),
         UiControlSpec("raid_tap_mid", "Parry mid strike", ButtonPresentation.ICON_AND_LABEL, 78f, 50f),
         UiControlSpec("raid_tap_low", "Parry low strike", ButtonPresentation.ICON_AND_LABEL, 78f, 50f),
+        UiControlSpec("settings_music", "Toggle music", ButtonPresentation.ICON_AND_LABEL, 382f, 50f),
+        UiControlSpec("settings_sfx", "Toggle sound effects", ButtonPresentation.ICON_AND_LABEL, 382f, 50f),
+        UiControlSpec("settings_haptics", "Toggle haptics", ButtonPresentation.ICON_AND_LABEL, 382f, 50f),
+        UiControlSpec("settings_reduced_motion", "Toggle reduced motion", ButtonPresentation.ICON_AND_LABEL, 382f, 50f),
+        UiControlSpec("coronation_main_menu", "Return to main menu", ButtonPresentation.ICON_AND_LABEL, 280f, 58f),
     )
 
     private val byIdMap: Map<String, UiControlSpec> = ALL.associateBy { it.id }

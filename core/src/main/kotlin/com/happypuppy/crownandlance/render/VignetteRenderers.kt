@@ -500,6 +500,11 @@ class VignetteRenderers(
 
         // Wind Banner
         GameUiPrimitives.drawCard(shapes, HitRect(256f, 430f, 286f, 48f), radius = 10f)
+        if (engine.wind > 0.5f) {
+            CrownUiIcons.drawForwardArrowIcon(shapes, 279f, 454f, GameUiPalette.ACCENT_PRIMARY, scale = 0.78f)
+        } else if (engine.wind < -0.5f) {
+            CrownUiIcons.drawBackArrowIcon(shapes, 279f, 454f, GameUiPalette.ACCENT_PRIMARY, scale = 0.78f)
+        }
 
         // Bottom Controls
         SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
@@ -533,15 +538,16 @@ class VignetteRenderers(
         GameUiPrimitives.drawLeftText(batch, font, layout, "TOWER ${engine.battlementHp}", 582f, 416f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
         GameUiPrimitives.drawLeftText(batch, font, layout, "MORALE ${engine.garrisonMorale}%", 762f, 416f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
 
+        val windActive = engine.wind > 0.5f || engine.wind < -0.5f
         val windDir = when {
-            engine.wind > 0.5f -> "WIND -> +${engine.wind.toInt()}"
-            engine.wind < -0.5f -> "WIND <- ${engine.wind.toInt()}"
+            engine.wind > 0.5f -> "WIND +${engine.wind.toInt()}"
+            engine.wind < -0.5f -> "WIND ${engine.wind.toInt()}"
             else -> "WIND: CALM"
         }
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "$windDir  |  AMMO ${engine.ammoRemaining}",
-            399f, 454f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_PRIMARY,
-            maxWidth = 264f,
+            if (windActive) 412f else 399f, 454f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_PRIMARY,
+            maxWidth = if (windActive) 236f else 264f,
         )
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, engine.lastImpactMessage,
