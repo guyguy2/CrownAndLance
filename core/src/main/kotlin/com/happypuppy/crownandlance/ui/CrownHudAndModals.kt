@@ -21,29 +21,11 @@ import com.happypuppy.crownandlance.sim.GamePhase
 import com.happypuppy.crownandlance.sim.GameSettings
 import com.happypuppy.crownandlance.sim.HallOfFameEntry
 import com.happypuppy.crownandlance.sim.HouseId
+import com.happypuppy.crownandlance.sim.HouseState
 import com.happypuppy.crownandlance.sim.JoustWager
 import com.happypuppy.crownandlance.sim.RealmMapCatalog
 import com.happypuppy.crownandlance.sim.UnitCosts
-
-enum class ActiveModal {
-    NONE,
-    HELP,
-    MUSTER,
-    DIPLOMACY,
-    BRIARWOOD,
-    JOUST_PICKER,
-    RAID_PICKER,
-    BATTLE_CONFIRM,
-    BATTLE_RESULT,
-    TURN_SUMMARY,
-    PAUSED,
-    SETTINGS,
-    HALL_OF_FAME,
-    ABOUT,
-    RESET_SAVE_CONFIRM,
-    VIGNETTE_RULES,
-    VIGNETTE_RESULT,
-}
+import java.util.EnumMap
 
 sealed class HudAction {
     data object ResumeCampaign : HudAction()
@@ -110,18 +92,74 @@ class CrownHudAndModals(
     private val rateAppSubtitle: String,
 ) {
     private val layout = GlyphLayout()
-    private val scratchColor = Color()
-    private val buttonTargets = ArrayList<Pair<HitRect, HudAction>>(24)
+
+    // Pre-allocated pools & caches so render() performs zero per-frame HitRect/Color/collection churn
+    private val buttonRectPool = Array(MAX_BUTTONS) { HitRect() }
+    private val buttonActions = arrayOfNulls<HudAction>(MAX_BUTTONS)
+    private var buttonCount: Int = 0
+
+    private val houseColors = EnumMap<HouseId, Color>(HouseId::class.java).apply {
+        for (h in HouseId.entries) {
+            put(h, Color.valueOf(h.colorHex))
+        }
+    }
+
+    private val cardRect = HitRect()
+    private val tmpRect = HitRect()
+    private val closeRect = HitRect()
+    private val inspectCardRect = HitRect()
+    private val rivalsBuf = ArrayList<HouseState>(8)
+    private val battleResultLinesBuf = ArrayList<String>(2)
+    private val turnLogLinesBuf = ArrayList<String>(4)
+    private val modSb = StringBuilder(96)
+
+    // Cached safe-inset-aware layouts for Settings & Vignette top bar
+    private var lastLayoutKeyLeft = Float.NaN
+    private var lastLayoutKeyBottom = Float.NaN
+    private var lastLayoutKeyW = Float.NaN
+    private var lastLayoutKeyH = Float.NaN
+    private var lastSafeL = Float.NaN
+    private var lastSafeT = Float.NaN
+    private var lastSafeR = Float.NaN
+    private var lastSafeB = Float.NaN
+    private var cachedSettingsLayout: SettingsModalLayout =
+        VignetteLayoutCalculator.computeSettingsModal(0f, 0f, 960f, 540f, SafeInsets())
+    private var cachedRaidLayout: RaidLayout =
+        VignetteLayoutCalculator.computeRaid(0f, 0f, 960f, 540f, SafeInsets())
 
     var selectedDiplomacyTarget: HouseId = HouseId.DREADSTONE
     var selectedJoustWager: JoustWager = JoustWager.FAME
     var selectedJoustRival: HouseId = HouseId.DEVANE
 
+    private fun houseColor(id: HouseId): Color = houseColors[id] ?: GameUiPalette.ACCENT_PRIMARY
+
+    private fun ensureCachedLayouts(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets) {
+        if (leftX != lastLayoutKeyLeft ||
+            bottomY != lastLayoutKeyBottom ||
+            worldW != lastLayoutKeyW ||
+            worldH != lastLayoutKeyH ||
+            safe.left != lastSafeL ||
+            safe.top != lastSafeT ||
+            safe.right != lastSafeR ||
+            safe.bottom != lastSafeB
+        ) {
+            lastLayoutKeyLeft = leftX
+            lastLayoutKeyBottom = bottomY
+            lastLayoutKeyW = worldW
+            lastLayoutKeyH = worldH
+            lastSafeL = safe.left
+            lastSafeT = safe.top
+            lastSafeR = safe.right
+            lastSafeB = safe.bottom
+            cachedSettingsLayout = VignetteLayoutCalculator.computeSettingsModal(leftX, bottomY, worldW, worldH, safe)
+            cachedRaidLayout = VignetteLayoutCalculator.computeRaid(leftX, bottomY, worldW, worldH, safe)
+        }
+    }
+
     fun handleTouchDown(wx: Float, wy: Float): HudAction? {
-        for (i in buttonTargets.indices.reversed()) {
-            val (rect, action) = buttonTargets[i]
-            if (rect.contains(wx, wy)) {
-                return action
+        for (i in buttonCount - 1 downTo 0) {
+            if (buttonRectPool[i].contains(wx, wy)) {
+                return buttonActions[i]
             }
         }
         return null
@@ -152,12 +190,13 @@ class CrownHudAndModals(
         worldH: Float,
         safe: SafeInsets,
     ) {
-        buttonTargets.clear()
+        buttonCount = 0
+        ensureCachedLayouts(leftX, bottomY, worldW, worldH, safe)
 
-        val minX = leftX + safe.left + 12f
-        val maxX = leftX + worldW - safe.right - 12f
-        val minY = bottomY + safe.bottom + 8f
-        val maxY = bottomY + worldH - safe.top - 8f
+        val minX = VignetteLayoutCalculator.safeMinX(leftX, safe)
+        val maxX = VignetteLayoutCalculator.safeMaxX(leftX, worldW, safe)
+        val minY = VignetteLayoutCalculator.safeMinY(bottomY, safe)
+        val maxY = VignetteLayoutCalculator.safeMaxY(bottomY, worldH, safe)
 
         when (phase) {
             GamePhase.TITLE -> renderTitleScreen(
@@ -178,7 +217,7 @@ class CrownHudAndModals(
                 }
             }
             GamePhase.VIGNETTE_JOUST, GamePhase.VIGNETTE_RAID, GamePhase.VIGNETTE_SIEGE -> {
-                renderVignetteTopBar(batch, shapes, font, phase, settings, minX, maxX, maxY)
+                renderVignetteTopBar(batch, shapes, font, phase, settings)
             }
             GamePhase.PAUSED -> {
                 if (state != null && modal == ActiveModal.NONE) {
@@ -201,10 +240,21 @@ class CrownHudAndModals(
                 renderBattleConfirmModal(batch, shapes, font, state, pendingBattlePrompt, leftX, bottomY, worldW, worldH)
             }
             ActiveModal.BATTLE_RESULT -> if (lastBattleOutcome != null) {
-                renderSimpleInfoModal(batch, shapes, font, if (lastBattleOutcome.attackerWon) "VICTORY ON THE FIELD" else "ARMY REPULSED", listOf(lastBattleOutcome.summary, "Attacker lost ${lastBattleOutcome.attackerCasualties.totalUnits} | Defender lost ${lastBattleOutcome.defenderCasualties.totalUnits}"), leftX, bottomY, worldW, worldH)
+                battleResultLinesBuf.clear()
+                battleResultLinesBuf.add(lastBattleOutcome.summary)
+                battleResultLinesBuf.add("Attacker lost ${lastBattleOutcome.attackerCasualties.totalUnits} | Defender lost ${lastBattleOutcome.defenderCasualties.totalUnits}")
+                renderSimpleInfoModal(
+                    batch, shapes, font,
+                    if (lastBattleOutcome.attackerWon) "VICTORY ON THE FIELD" else "ARMY REPULSED",
+                    battleResultLinesBuf, leftX, bottomY, worldW, worldH,
+                )
             }
             ActiveModal.TURN_SUMMARY -> if (state != null) {
-                renderSimpleInfoModal(batch, shapes, font, "SEASON CHRONICLE", state.turnLog.takeLast(4), leftX, bottomY, worldW, worldH)
+                turnLogLinesBuf.clear()
+                val log = state.turnLog
+                val start = (log.size - 4).coerceAtLeast(0)
+                for (i in start until log.size) turnLogLinesBuf.add(log[i])
+                renderSimpleInfoModal(batch, shapes, font, "SEASON CHRONICLE", turnLogLinesBuf, leftX, bottomY, worldW, worldH)
             }
             ActiveModal.PAUSED -> renderPauseModal(batch, shapes, font, state != null, leftX, bottomY, worldW, worldH)
             ActiveModal.SETTINGS -> renderSettingsModal(batch, shapes, font, settings, leftX, bottomY, worldW, worldH)
@@ -218,22 +268,51 @@ class CrownHudAndModals(
 
     private fun addBtn(
         shapes: ShapeRenderer,
-        rect: HitRect,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
         fill: Color,
         border: Color,
         action: HudAction,
         radius: Float = 12f,
     ) {
+        val idx = buttonCount
+        if (idx >= MAX_BUTTONS) return
+        val rect = buttonRectPool[idx].set(x, y, w, h)
         GameUiPrimitives.drawButton(shapes, rect, fill, border, radius)
-        buttonTargets.add(rect to action)
+        buttonActions[idx] = action
+        buttonCount = idx + 1
     }
 
-    private fun addModalCloseBtn(shapes: ShapeRenderer, card: HitRect): HitRect {
-        val b = CrownUiControls.modalCloseBounds(card.x, card.y, card.w, card.h)
-        val rect = HitRect(b.x, b.y, b.w, b.h)
-        addBtn(shapes, rect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal, 10f)
-        CrownUiIcons.drawCloseIcon(shapes, b.centerX, b.centerY, GameUiPalette.TEXT_PRIMARY, scale = 0.95f)
-        return rect
+    private fun addBtn(
+        shapes: ShapeRenderer,
+        bounds: ControlBounds,
+        fill: Color,
+        border: Color,
+        action: HudAction,
+        radius: Float = 12f,
+    ) {
+        addBtn(shapes, bounds.x, bounds.y, bounds.w, bounds.h, fill, border, action, radius)
+    }
+
+    private fun addModalCloseBtn(shapes: ShapeRenderer, card: HitRect) {
+        val size = CrownUiControls.MODAL_CLOSE_SIZE
+        val inset = CrownUiControls.MODAL_CLOSE_INSET
+        val bx = card.x + card.w - inset - size
+        val by = card.y + card.h - inset - size
+        closeRect.set(bx, by, size, size)
+        addBtn(shapes, bx, by, size, size, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal, 10f)
+        CrownUiIcons.drawCloseIcon(shapes, bx + size * 0.5f, by + size * 0.5f, GameUiPalette.TEXT_PRIMARY, scale = 1.05f)
+    }
+
+    private fun populateLivingRivals(state: CampaignState) {
+        rivalsBuf.clear()
+        for (h in state.houses.values) {
+            if (h.id != state.activeHouseId && !h.eliminated) {
+                rivalsBuf.add(h)
+            }
+        }
     }
 
     private fun renderTitleScreen(
@@ -254,13 +333,19 @@ class CrownHudAndModals(
         vignetteRenderers.drawCoverBackdrop(batch, sprites.bgTitleKeep, leftX, bottomY, worldW, worldH, 0.90f)
         batch.end()
 
-        val card = HitRect(minX + 14f, minY + 18f, 424f, maxY - minY - 36f)
+        val card = cardRect.set(minX + 10f, minY + 10f, 424f, (maxY - minY - 20f).coerceAtLeast(420f))
         val btnW = card.w - 36f
         val btnX = card.x + 18f
-        val ctaH = if (hasSavedCampaign) 54f else 58f
-        val ctaStep = if (hasSavedCampaign) 66f else 72f
-        val firstCtaY = if (hasSavedCampaign) card.y + card.h - 170f else card.y + card.h - 196f
-        val utilRow = CrownUiControls.horizontalRowBounds(btnX, card.y + 28f, btnW, 56f, 3, 14f)
+        val ctaH = MIN_TARGET
+        val ctaStep = if (hasSavedCampaign) 72f else 76f
+        val utilY = card.y + 18f
+        val utilGap = 14f
+        val utilW = (btnW - utilGap * 2f) / 3f
+        val firstCtaY = if (hasSavedCampaign) {
+            (card.y + card.h - 166f).coerceAtLeast(utilY + ctaH + 14f + ctaStep * 2f)
+        } else {
+            card.y + card.h - 196f
+        }
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -268,30 +353,31 @@ class CrownHudAndModals(
 
         var cy = firstCtaY
         if (hasSavedCampaign) {
-            addBtn(shapes, HitRect(btnX, cy, btnW, ctaH), GameUiPalette.ACCENT_SUCCESS, GameUiPalette.TEXT_PRIMARY, HudAction.ResumeCampaign)
+            addBtn(shapes, btnX, cy, btnW, ctaH, GameUiPalette.ACCENT_SUCCESS, GameUiPalette.TEXT_PRIMARY, HudAction.ResumeCampaign)
             cy -= ctaStep
         }
         addBtn(
             shapes,
-            HitRect(btnX, cy, btnW, ctaH),
+            btnX, cy, btnW, ctaH,
             if (hasSavedCampaign) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.ROYAL_GOLD,
             GameUiPalette.TEXT_PRIMARY,
             HudAction.OpenNewSoloSetup,
         )
         cy -= ctaStep
-        addBtn(shapes, HitRect(btnX, cy, btnW, ctaH), GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenPassPlaySetup)
+        addBtn(shapes, btnX, cy, btnW, ctaH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenPassPlaySetup)
 
         // Icon-only utility row: Hall of Fame (trophy), Settings (gear), About (info)
-        val hofRect = HitRect(utilRow[0].x, utilRow[0].y, utilRow[0].w, utilRow[0].h)
-        val setRect = HitRect(utilRow[1].x, utilRow[1].y, utilRow[1].w, utilRow[1].h)
-        val abtRect = HitRect(utilRow[2].x, utilRow[2].y, utilRow[2].w, utilRow[2].h)
-        addBtn(shapes, hofRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.OpenHallOfFame)
-        addBtn(shapes, setRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenSettings)
-        addBtn(shapes, abtRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenAbout)
+        val u0x = btnX
+        val u1x = btnX + utilW + utilGap
+        val u2x = btnX + (utilW + utilGap) * 2f
+        val utilCy = utilY + ctaH * 0.5f
+        addBtn(shapes, u0x, utilY, utilW, ctaH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.OpenHallOfFame)
+        addBtn(shapes, u1x, utilY, utilW, ctaH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenSettings)
+        addBtn(shapes, u2x, utilY, utilW, ctaH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenAbout)
 
-        CrownUiIcons.drawTrophyIcon(shapes, utilRow[0].centerX, utilRow[0].centerY, GameUiPalette.ROYAL_GOLD, GameUiPalette.SURFACE_ELEVATED, scale = 1.12f)
-        CrownUiIcons.drawSettingsGearIcon(shapes, utilRow[1].centerX, utilRow[1].centerY, GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.12f)
-        CrownUiIcons.drawInfoIcon(shapes, utilRow[2].centerX, utilRow[2].centerY, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.12f)
+        CrownUiIcons.drawTrophyIcon(shapes, u0x + utilW * 0.5f, utilCy, GameUiPalette.ROYAL_GOLD, GameUiPalette.SURFACE_ELEVATED, scale = 1.15f)
+        CrownUiIcons.drawSettingsGearIcon(shapes, u1x + utilW * 0.5f, utilCy, GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.15f)
+        CrownUiIcons.drawInfoIcon(shapes, u2x + utilW * 0.5f, utilCy, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.15f)
 
         val rx = maxX - 196f
         GameUiPrimitives.drawRoundedRectFilled(shapes, rx - 180f, minY + 38f, 360f, 36f, 10f, GameUiPalette.MAP_PILL_BG)
@@ -300,13 +386,13 @@ class CrownHudAndModals(
         batch.begin()
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "CROWN & LANCE",
-            card.x + card.w * 0.5f, card.y + card.h - 46f,
+            card.x + card.w * 0.5f, card.y + card.h - 42f,
             fontScaleFactor * UiTypography.HERO, GameUiPalette.ROYAL_GOLD,
             maxWidth = card.w - 28f,
         )
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "16-Bit Realm Conquest",
-            card.x + card.w * 0.5f, card.y + card.h - 86f,
+            card.x + card.w * 0.5f, card.y + card.h - 80f,
             fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
             maxWidth = card.w - 28f,
         )
@@ -355,81 +441,86 @@ class CrownHudAndModals(
         vignetteRenderers.drawCoverBackdrop(batch, sprites.bgTitleKeep, leftX, bottomY, worldW, worldH, 0.55f)
         batch.end()
 
-        val card = HitRect(minX + 12f, minY + 10f, maxX - minX - 24f, maxY - minY - 20f)
+        val card = cardRect.set(minX + 8f, minY + 8f, maxX - minX - 16f, maxY - minY - 16f)
+        val topRowH = MIN_TARGET
+        val topRowY = card.y + card.h - 54f - topRowH
+        val colW = (card.w - 64f) / 3f
+        val scaleX = card.x + 20f
+        val diffX = card.x + 32f + colW
+        val playersX = card.x + 44f + colW * 2f
+
+        val bottomBtnY = card.y + 14f
+        val bottomBtnH = MIN_TARGET
+        val count = passPlayCount.coerceIn(1, 4)
+        val slotY = bottomBtnY + bottomBtnH + 14f
+        val slotH = (topRowY - slotY - 14f).coerceAtLeast(136f)
+        val slotW = (card.w - 40f - (count - 1) * 10f) / count
+
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
 
-        val topRowY = card.y + card.h - 116f
-        val colW = (card.w - 64f) / 3f
-        val scaleBtn = HitRect(card.x + 20f, topRowY, colW, 54f)
-        val diffBtn = HitRect(card.x + 32f + colW, topRowY, colW, 54f)
-        val playersBtn = HitRect(card.x + 44f + colW * 2f, topRowY, colW, 54f)
-        addBtn(shapes, scaleBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.ToggleScale)
-        addBtn(shapes, diffBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.CycleDifficulty)
-        addBtn(shapes, playersBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.CyclePlayerCount)
+        addBtn(shapes, scaleX, topRowY, colW, topRowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.ToggleScale)
+        addBtn(shapes, diffX, topRowY, colW, topRowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.CycleDifficulty)
+        addBtn(shapes, playersX, topRowY, colW, topRowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.CyclePlayerCount)
 
-        // Champion cards (up to 4 slots)
-        val count = passPlayCount.coerceIn(1, 4)
-        val slotH = 192f
-        val slotY = topRowY - slotH - 16f
-        val slotW = (card.w - 40f - (count - 1) * 10f) / count
         for (i in 0 until count) {
-            val r = HitRect(card.x + 20f + i * (slotW + 10f), slotY, slotW, slotH)
+            val sx = card.x + 20f + i * (slotW + 10f)
             val house = config.humanHouses.getOrElse(i) { HouseId.PLAYABLE[i] }
-            addBtn(shapes, r, GameUiPalette.SURFACE_ELEVATED, Color.valueOf(house.colorHex), HudAction.CycleSlotHouse(i), 14f)
+            addBtn(shapes, sx, slotY, slotW, slotH, GameUiPalette.SURFACE_ELEVATED, houseColor(house), HudAction.CycleSlotHouse(i), 14f)
         }
 
-        val backBtn = HitRect(card.x + 20f, card.y + 18f, 64f, 54f)
-        val startBtn = HitRect(card.x + card.w - 280f, card.y + 18f, 260f, 54f)
-        addBtn(shapes, backBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.BackToTitle)
-        CrownUiIcons.drawBackArrowIcon(shapes, backBtn.x + backBtn.w * 0.5f, backBtn.y + backBtn.h * 0.5f, GameUiPalette.TEXT_PRIMARY, scale = 1.08f)
-        addBtn(shapes, startBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.StartConfiguredCampaign)
+        val backX = card.x + 20f
+        val startW = 260f
+        val startX = card.x + card.w - startW - 20f
+        addBtn(shapes, backX, bottomBtnY, MIN_TARGET, bottomBtnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.BackToTitle)
+        CrownUiIcons.drawBackArrowIcon(shapes, backX + MIN_TARGET * 0.5f, bottomBtnY + bottomBtnH * 0.5f, GameUiPalette.TEXT_PRIMARY, scale = 1.12f)
+        addBtn(shapes, startX, bottomBtnY, startW, bottomBtnH, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.StartConfiguredCampaign)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CAMPAIGN SETUP", card.x + card.w * 0.5f, card.y + card.h - 32f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, config.scale.label, scaleBtn.x + scaleBtn.w * 0.5f, scaleBtn.y + 27f, fontScaleFactor * UiTypography.BUTTON, maxWidth = scaleBtn.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "Difficulty: ${config.difficulty.label}", diffBtn.x + diffBtn.w * 0.5f, diffBtn.y + 27f, fontScaleFactor * UiTypography.BUTTON, maxWidth = diffBtn.w - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CAMPAIGN SETUP", card.x + card.w * 0.5f, card.y + card.h - 28f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, config.scale.label, scaleX + colW * 0.5f, topRowY + topRowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = colW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "Difficulty: ${config.difficulty.label}", diffX + colW * 0.5f, topRowY + topRowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = colW - 16f)
         val modeStr = if (passPlayCount <= 1) "Solo (1P vs AI)" else "Pass & Play: ${passPlayCount}P"
-        GameUiPrimitives.drawCenteredText(batch, font, layout, modeStr, playersBtn.x + playersBtn.w * 0.5f, playersBtn.y + 27f, fontScaleFactor * UiTypography.BUTTON, maxWidth = playersBtn.w - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, modeStr, playersX + colW * 0.5f, topRowY + topRowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = colW - 16f)
 
         for (i in 0 until count) {
-            val r = HitRect(card.x + 20f + i * (slotW + 10f), slotY, slotW, slotH)
+            val sx = card.x + 20f + i * (slotW + 10f)
             val house = config.humanHouses.getOrElse(i) { HouseId.PLAYABLE[i] }
-            batch.draw(sprites.crestFor(house), r.x + r.w * 0.5f - 26f, r.y + r.h - 60f, 52f, 52f)
+            batch.draw(sprites.crestFor(house), sx + slotW * 0.5f - 24f, slotY + slotH - 54f, 48f, 48f)
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout, "P${i + 1}: ${house.lordName}",
-                r.x + r.w * 0.5f, r.y + r.h - 80f,
-                fontScaleFactor * UiTypography.BUTTON, Color.valueOf(house.colorHex),
-                maxWidth = r.w - 16f,
+                sx + slotW * 0.5f, slotY + slotH - 72f,
+                fontScaleFactor * UiTypography.BUTTON, houseColor(house),
+                maxWidth = slotW - 16f,
             )
             if (count >= 3) {
                 GameUiPrimitives.drawCenteredText(
                     batch, font, layout,
                     "Lead ${house.leadership} | Joust ${house.jousting}\nSword ${house.swordplay}",
-                    r.x + r.w * 0.5f, r.y + 66f,
+                    sx + slotW * 0.5f, slotY + 56f,
                     fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
-                    maxWidth = r.w - 16f,
+                    maxWidth = slotW - 16f,
                 )
             } else {
                 GameUiPrimitives.drawCenteredText(
                     batch, font, layout,
                     "Lead ${house.leadership}  |  Joust ${house.jousting}  |  Sword ${house.swordplay}",
-                    r.x + r.w * 0.5f, r.y + 68f,
+                    sx + slotW * 0.5f, slotY + 58f,
                     fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
-                    maxWidth = r.w - 20f,
+                    maxWidth = slotW - 20f,
                 )
             }
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout, "Tap to change House",
-                r.x + r.w * 0.5f, r.y + 24f,
+                sx + slotW * 0.5f, slotY + 20f,
                 fontScaleFactor * UiTypography.COMPACT, GameUiPalette.TEXT_SECONDARY,
-                maxWidth = r.w - 16f,
+                maxWidth = slotW - 16f,
             )
         }
 
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "BEGIN CAMPAIGN", startBtn.x + startBtn.w * 0.5f, startBtn.y + 27f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = startBtn.w - 18f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "BEGIN CAMPAIGN", startX + startW * 0.5f, bottomBtnY + bottomBtnH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = startW - 18f)
         batch.end()
     }
 
@@ -446,84 +537,101 @@ class CrownHudAndModals(
         maxY: Float,
     ) {
         val active = state.activeHouse
-        val topBarH = 58f
-        val topBar = HitRect(minX, maxY - topBarH, maxX - minX, topBarH)
-        val pauseBtn = HitRect(maxX - 54f, maxY - 54f, 50f, 50f)
-        val helpBtn = HitRect(maxX - 112f, maxY - 54f, 50f, 50f)
+        val topBtnSize = CrownUiControls.TOP_HUD_ICON_SIZE
+        val topBarH = 68f
+        val topBarY = maxY - topBarH
+        val topBtnY = topBarY + (topBarH - topBtnSize) * 0.5f
+        val pauseX = maxX - topBtnSize
+        val helpX = pauseX - 8f - topBtnSize
 
         val railY = minY
         val gap = 8f
         val railW = maxX - minX
         val btnW = (railW - gap * 5f) / 6f
-        val railH = 52f
-        val musterBtn = HitRect(minX, railY, btnW, railH)
-        val tourneyBtn = HitRect(minX + (btnW + gap), railY, btnW, railH)
-        val raidBtn = HitRect(minX + (btnW + gap) * 2f, railY, btnW, railH)
-        val envoyBtn = HitRect(minX + (btnW + gap) * 3f, railY, btnW, railH)
-        val briarBtn = HitRect(minX + (btnW + gap) * 4f, railY, btnW, railH)
-        val endBtn = HitRect(minX + (btnW + gap) * 5f, railY, btnW, railH)
+        val railH = MIN_TARGET
+
+        val mX = minX
+        val tX = minX + (btnW + gap)
+        val rX = minX + (btnW + gap) * 2f
+        val eX = minX + (btnW + gap) * 3f
+        val bX = minX + (btnW + gap) * 4f
+        val endX = minX + (btnW + gap) * 5f
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        GameUiPrimitives.drawCard(shapes, topBar, GameUiPalette.SURFACE_HUD, Color.valueOf(active.id.colorHex), 12f)
-        addBtn(shapes, helpBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenModal(ActiveModal.HELP), 10f)
-        CrownUiIcons.drawHelpIcon(shapes, helpBtn.x + 25f, helpBtn.y + 25f, GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.0f)
-        addBtn(shapes, pauseBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenModal(ActiveModal.PAUSED), 10f)
-        CrownUiIcons.drawPauseIcon(shapes, pauseBtn.x + 25f, pauseBtn.y + 25f, GameUiPalette.TEXT_PRIMARY, scale = 1.05f)
+        cardRect.set(minX, topBarY, maxX - minX, topBarH)
+        GameUiPrimitives.drawCard(shapes, cardRect, GameUiPalette.SURFACE_HUD, houseColor(active.id), 12f)
+
+        addBtn(shapes, helpX, topBtnY, topBtnSize, topBtnSize, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenModal(ActiveModal.HELP), 10f)
+        CrownUiIcons.drawHelpIcon(shapes, helpX + topBtnSize * 0.5f, topBtnY + topBtnSize * 0.5f, GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.08f)
+        addBtn(shapes, pauseX, topBtnY, topBtnSize, topBtnSize, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenModal(ActiveModal.PAUSED), 10f)
+        CrownUiIcons.drawPauseIcon(shapes, pauseX + topBtnSize * 0.5f, topBtnY + topBtnSize * 0.5f, GameUiPalette.TEXT_PRIMARY, scale = 1.12f)
 
         val railCenterY = railY + railH * 0.5f
         val iconOffsetX = 21f
         val actionBg = if (state.actionTakenThisTurn) GameUiPalette.SURFACE_HUD else GameUiPalette.SURFACE_ELEVATED
-        addBtn(shapes, musterBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenModal(ActiveModal.MUSTER), 10f)
-        CrownUiIcons.drawCrossedSwordsIcon(shapes, musterBtn.x + iconOffsetX, railCenterY, GameUiPalette.ACCENT_PRIMARY, scale = 0.80f)
-        addBtn(shapes, tourneyBtn, actionBg, GameUiPalette.ROYAL_GOLD, HudAction.OpenModal(ActiveModal.JOUST_PICKER), 10f)
-        CrownUiIcons.drawLanceIcon(shapes, tourneyBtn.x + iconOffsetX, railCenterY, GameUiPalette.ROYAL_GOLD, scale = 0.82f)
-        addBtn(shapes, raidBtn, actionBg, GameUiPalette.ACCENT_DANGER, HudAction.OpenModal(ActiveModal.RAID_PICKER), 10f)
-        CrownUiIcons.drawDaggerIcon(shapes, raidBtn.x + iconOffsetX, railCenterY, GameUiPalette.ACCENT_DANGER, scale = 0.82f)
-        addBtn(shapes, envoyBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenModal(ActiveModal.DIPLOMACY), 10f)
-        CrownUiIcons.drawScrollSealIcon(shapes, envoyBtn.x + iconOffsetX, railCenterY, GameUiPalette.TEXT_PRIMARY, GameUiPalette.ROYAL_GOLD, GameUiPalette.SURFACE_ELEVATED, scale = 0.82f)
-        addBtn(shapes, briarBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.OpenModal(ActiveModal.BRIARWOOD), 10f)
-        addBtn(shapes, endBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.EndTurn, 10f)
-        CrownUiIcons.drawHourglassIcon(shapes, endBtn.x + iconOffsetX, railCenterY, GameUiPalette.BG_CANVAS, scale = 0.82f)
+        addBtn(shapes, mX, railY, btnW, railH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenModal(ActiveModal.MUSTER), 10f)
+        CrownUiIcons.drawCrossedSwordsIcon(shapes, mX + iconOffsetX, railCenterY, GameUiPalette.ACCENT_PRIMARY, scale = 0.82f)
+        addBtn(shapes, tX, railY, btnW, railH, actionBg, GameUiPalette.ROYAL_GOLD, HudAction.OpenModal(ActiveModal.JOUST_PICKER), 10f)
+        CrownUiIcons.drawLanceIcon(shapes, tX + iconOffsetX, railCenterY, GameUiPalette.ROYAL_GOLD, scale = 0.84f)
+        addBtn(shapes, rX, railY, btnW, railH, actionBg, GameUiPalette.ACCENT_DANGER, HudAction.OpenModal(ActiveModal.RAID_PICKER), 10f)
+        CrownUiIcons.drawDaggerIcon(shapes, rX + iconOffsetX, railCenterY, GameUiPalette.ACCENT_DANGER, scale = 0.84f)
+        addBtn(shapes, eX, railY, btnW, railH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenModal(ActiveModal.DIPLOMACY), 10f)
+        CrownUiIcons.drawScrollSealIcon(shapes, eX + iconOffsetX, railCenterY, GameUiPalette.TEXT_PRIMARY, GameUiPalette.ROYAL_GOLD, GameUiPalette.SURFACE_ELEVATED, scale = 0.84f)
+        addBtn(shapes, bX, railY, btnW, railH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.OpenModal(ActiveModal.BRIARWOOD), 10f)
+        addBtn(shapes, endX, railY, btnW, railH, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.EndTurn, 10f)
+        CrownUiIcons.drawHourglassIcon(shapes, endX + iconOffsetX, railCenterY, GameUiPalette.BG_CANVAS, scale = 0.84f)
 
         // One-Tap Shire Inspection Card (top-right safe corner below top bar)
         val topo = RealmMapCatalog.topology(state.scale)
         var inspectMarchOrigin: Int? = null
         var inspectSiegeNeeded = false
-        val inspectW = 270f
-        val inspectH = 216f
-        val inspectCard = if (selectedShireId != null) {
-            HitRect(maxX - inspectW, maxY - topBarH - 10f - inspectH, inspectW, inspectH).also { card ->
-                GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 14f)
-                val sel = state.shires.getValue(selectedShireId)
-                if (sel.owner != active.id && !state.actionTakenThisTurn) {
-                    inspectMarchOrigin = topo.neighborsOf(selectedShireId, state.season)
-                        .firstOrNull { nId ->
-                            val ns = state.shires.getValue(nId)
-                            ns.owner == active.id && ns.garrison.totalUnits > 1
+        if (selectedShireId != null) {
+            val inspectW = 270f
+            val inspectH = 228f
+            inspectCardRect.set(maxX - inspectW, maxY - topBarH - 10f - inspectH, inspectW, inspectH)
+            GameUiPrimitives.drawCard(shapes, inspectCardRect, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 14f)
+            val sel = state.shires.getValue(selectedShireId)
+            if (sel.owner != active.id && !state.actionTakenThisTurn) {
+                for (edge in topo.edges) {
+                    if (edge.kind == com.happypuppy.crownandlance.sim.EdgeKind.WINTER_ICE && state.season != com.happypuppy.crownandlance.sim.Season.WINTER) continue
+                    val nId = when {
+                        edge.a == selectedShireId -> edge.b
+                        edge.b == selectedShireId -> edge.a
+                        else -> -1
+                    }
+                    if (nId >= 0) {
+                        val ns = state.shires.getValue(nId)
+                        if (ns.owner == active.id && ns.garrison.totalUnits > 1) {
+                            inspectMarchOrigin = nId
+                            break
                         }
-                    if (inspectMarchOrigin != null) {
-                        inspectSiegeNeeded = sel.hasKeep && sel.owner != null && state.shires.getValue(inspectMarchOrigin!!).garrison.catapults > 0
-                        val cta = HitRect(card.x + 12f, card.y + 10f, card.w - 24f, 50f)
-                        addBtn(
-                            shapes,
-                            cta,
-                            if (inspectSiegeNeeded) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY,
-                            GameUiPalette.TEXT_PRIMARY,
-                            if (inspectSiegeNeeded) HudAction.LaunchSiege(inspectMarchOrigin!!, selectedShireId) else HudAction.ConfirmMarch(inspectMarchOrigin!!, selectedShireId),
-                            10f,
-                        )
                     }
                 }
+                if (inspectMarchOrigin != null) {
+                    inspectSiegeNeeded = sel.hasKeep && sel.owner != null && state.shires.getValue(inspectMarchOrigin!!).garrison.catapults > 0
+                    addBtn(
+                        shapes,
+                        inspectCardRect.x + 12f,
+                        inspectCardRect.y + 10f,
+                        inspectCardRect.w - 24f,
+                        MIN_TARGET,
+                        if (inspectSiegeNeeded) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY,
+                        GameUiPalette.TEXT_PRIMARY,
+                        if (inspectSiegeNeeded) HudAction.LaunchSiege(inspectMarchOrigin!!, selectedShireId) else HudAction.ConfirmMarch(inspectMarchOrigin!!, selectedShireId),
+                        10f,
+                    )
+                }
             }
-        } else null
+        }
 
         if (!statusBanner.isNullOrBlank()) {
             val pillW = (maxX - minX - 180f).coerceIn(320f, 640f)
             val cx = (minX + maxX) * 0.5f
+            tmpRect.set(cx - pillW * 0.5f, minY + railH + 8f, pillW, 38f)
             GameUiPrimitives.drawCard(
                 shapes,
-                HitRect(cx - pillW * 0.5f, minY + railH + 8f, pillW, 38f),
+                tmpRect,
                 fill = GameUiPalette.SURFACE_HUD,
                 border = GameUiPalette.ACCENT_PRIMARY,
                 radius = 10f,
@@ -532,57 +640,74 @@ class CrownHudAndModals(
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.crestFor(active.id), minX + 8f, maxY - 50f, 42f, 42f)
-        val statsMaxW = (maxX - 270f) - (minX + 58f)
+        batch.draw(sprites.crestFor(active.id), minX + 8f, topBarY + (topBarH - 44f) * 0.5f, 44f, 44f)
+        val statsMaxW = (helpX - 166f) - (minX + 60f)
         GameUiPrimitives.drawLeftText(
             batch, font, layout, active.id.lordName,
-            minX + 58f, maxY - 19f, fontScaleFactor * UiTypography.BUTTON, Color.valueOf(active.id.colorHex),
+            minX + 60f, topBarY + topBarH - 22f, fontScaleFactor * UiTypography.BUTTON, houseColor(active.id),
             maxWidth = statsMaxW,
         )
-        val shiresHeld = state.shires.values.count { it.owner == active.id }
+        var shiresHeld = 0
+        for (s in state.shires.values) {
+            if (s.owner == active.id) shiresHeld++
+        }
         GameUiPrimitives.drawLeftText(
             batch, font, layout,
             "GOLD ${active.gold}g  |  FAME ${active.fame}/12  |  SHIRES $shiresHeld/${state.shires.size}  |  FAVOR ${active.favor}/3",
-            minX + 58f, maxY - 43f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            minX + 60f, topBarY + 20f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             maxWidth = statsMaxW,
         )
         GameUiPrimitives.drawRightText(
             batch, font, layout,
             "Y${state.turnNumber} ${state.season.displayName.uppercase()}",
-            helpBtn.x - 14f, maxY - topBarH * 0.5f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD,
+            helpX - 14f, topBarY + topBarH * 0.5f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD,
             maxWidth = 148f,
         )
 
         val railTextShift = 36f
         val railMaxW = btnW - 44f
         val railTextCenterOffset = railTextShift + (btnW - railTextShift - 8f) * 0.5f
-        batch.draw(sprites.crestBriarwood, briarBtn.x + 8f, railCenterY - 13f, 26f, 26f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "MUSTER", musterBtn.x + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "TOURNEY", tourneyBtn.x + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "RAID", raidBtn.x + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ENVOY", envoyBtn.x + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "BRIAR (${active.favor})", briarBtn.x + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "END TURN", endBtn.x + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.BG_CANVAS, maxWidth = railMaxW)
+        batch.draw(sprites.crestBriarwood, bX + 8f, railCenterY - 13f, 26f, 26f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "MUSTER", mX + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "TOURNEY", tX + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "RAID", rX + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "ENVOY", eX + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "BRIAR (${active.favor})", bX + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, maxWidth = railMaxW)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "END TURN", endX + railTextCenterOffset, railCenterY, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.BG_CANVAS, maxWidth = railMaxW)
 
-        if (inspectCard != null && selectedShireId != null) {
+        if (selectedShireId != null) {
             val node = topo.node(selectedShireId)
             val shire = state.shires.getValue(selectedShireId)
-            val padX = inspectCard.x + 14f
-            val innerW = inspectCard.w - 28f
+            val padX = inspectCardRect.x + 14f
+            val innerW = inspectCardRect.w - 28f
             GameUiPrimitives.drawLeftText(
                 batch, font, layout, "${node.name} (${node.terrain.label})",
-                padX, inspectCard.y + inspectCard.h - 24f,
+                padX, inspectCardRect.y + inspectCardRect.h - 24f,
                 fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD,
                 maxWidth = innerW,
             )
             GameUiPrimitives.drawLeftText(
                 batch, font, layout, "Owner: ${shire.owner?.displayName ?: "Unclaimed"} | Tax ${node.baseTax}g",
-                padX, inspectCard.y + inspectCard.h - 56f,
+                padX, inspectCardRect.y + inspectCardRect.h - 56f,
                 fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
                 maxWidth = innerW,
             )
-            val scouted = shire.owner == active.id || shire.owner == null || active.scouts >= UnitCosts.MAX_SCOUTS ||
-                (active.scouts > 0 && topo.neighborsOf(selectedShireId, state.season).any { state.shires[it]?.owner == active.id })
+            var adjFriendly = false
+            if (active.scouts > 0 && shire.owner != active.id && shire.owner != null && active.scouts < UnitCosts.MAX_SCOUTS) {
+                for (edge in topo.edges) {
+                    if (edge.kind == com.happypuppy.crownandlance.sim.EdgeKind.WINTER_ICE && state.season != com.happypuppy.crownandlance.sim.Season.WINTER) continue
+                    val nId = when {
+                        edge.a == selectedShireId -> edge.b
+                        edge.b == selectedShireId -> edge.a
+                        else -> -1
+                    }
+                    if (nId >= 0 && state.shires[nId]?.owner == active.id) {
+                        adjFriendly = true
+                        break
+                    }
+                }
+            }
+            val scouted = shire.owner == active.id || shire.owner == null || active.scouts >= UnitCosts.MAX_SCOUTS || adjFriendly
             val gText = if (scouted) {
                 "Foot ${shire.garrison.footmen} | Knt ${shire.garrison.knights} | Cat ${shire.garrison.catapults}"
             } else {
@@ -590,13 +715,13 @@ class CrownHudAndModals(
             }
             GameUiPrimitives.drawLeftText(
                 batch, font, layout, gText,
-                padX, inspectCard.y + inspectCard.h - 88f,
+                padX, inspectCardRect.y + inspectCardRect.h - 88f,
                 fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
                 maxWidth = innerW,
             )
             GameUiPrimitives.drawLeftText(
                 batch, font, layout, if (shire.hasKeep) "Fortified Stone Keep (+50%)" else "Open Field Shire",
-                padX, inspectCard.y + inspectCard.h - 120f,
+                padX, inspectCardRect.y + inspectCardRect.h - 120f,
                 fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
                 maxWidth = innerW,
             )
@@ -605,14 +730,14 @@ class CrownHudAndModals(
                 val label = if (inspectSiegeNeeded) "SIEGE KEEP" else "MARCH HERE"
                 GameUiPrimitives.drawCenteredText(
                     batch, font, layout, label,
-                    inspectCard.x + inspectCard.w * 0.5f, inspectCard.y + 35f,
+                    inspectCardRect.x + inspectCardRect.w * 0.5f, inspectCardRect.y + 10f + MIN_TARGET * 0.5f,
                     fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS,
                     maxWidth = innerW,
                 )
             } else {
                 GameUiPrimitives.drawWrappedLeftText(
                     batch, font, layout, "Drag friendly army onto neighbor to march",
-                    padX, inspectCard.y + 52f, innerW,
+                    padX, inspectCardRect.y + 56f, innerW,
                     fontScaleFactor * UiTypography.COMPACT, GameUiPalette.TEXT_SECONDARY,
                 )
             }
@@ -640,34 +765,37 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(170f, 95f, 620f, 350f)
-        val readyBtn = HitRect(310f, 122f, 340f, 58f)
+        val card = cardRect.set(170f, 92f, 620f, 356f)
+        val readyX = 310f
+        val readyY = 118f
+        val readyW = 340f
+        val readyH = MIN_TARGET
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_PRIVACY
         shapes.rect(leftX, bottomY, worldW, worldH)
-        GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, Color.valueOf(state.activeHouseId.colorHex), 18f)
-        addBtn(shapes, readyBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.DismissPrivacyCurtain)
+        GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, houseColor(state.activeHouseId), 18f)
+        addBtn(shapes, readyX, readyY, readyW, readyH, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.DismissPrivacyCurtain)
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.crestFor(state.activeHouseId), 444f, 354f, 72f, 72f)
+        batch.draw(sprites.crestFor(state.activeHouseId), 444f, 358f, 72f, 72f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "HAND DEVICE TO ${state.activeHouseId.displayName.uppercase()}",
-            480f, 322f, fontScaleFactor * UiTypography.TITLE, Color.valueOf(state.activeHouseId.colorHex),
+            480f, 326f, fontScaleFactor * UiTypography.TITLE, houseColor(state.activeHouseId),
             maxWidth = 580f,
         )
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "${state.activeHouseId.lordName} - Year ${state.turnNumber} ${state.season.displayName}",
-            480f, 274f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY,
+            480f, 278f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY,
             maxWidth = 580f,
         )
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "Secret treasury & garrisons concealed",
-            480f, 230f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
+            480f, 232f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
             maxWidth = 580f,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "TAP READY TO REVEAL", 480f, readyBtn.y + 29f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = 316f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "TAP READY TO REVEAL", 480f, readyY + readyH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = 316f)
         batch.end()
     }
 
@@ -677,36 +805,35 @@ class CrownHudAndModals(
         font: BitmapFont,
         phase: GamePhase,
         settings: GameSettings,
-        minX: Float,
-        maxX: Float,
-        maxY: Float,
     ) {
-        val pauseBtn = HitRect(maxX - 54f, maxY - 54f, 50f, 50f)
-        val assistX = maxX - 88f
-        val assistW = 82f
+        val rl = cachedRaidLayout
+        val pause = rl.pause
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        addBtn(shapes, pauseBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenModal(ActiveModal.PAUSED), 10f)
-        CrownUiIcons.drawPauseIcon(shapes, pauseBtn.x + 25f, pauseBtn.y + 25f, GameUiPalette.TEXT_PRIMARY, scale = 1.05f)
+        addBtn(shapes, pause, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_PRIMARY, HudAction.OpenModal(ActiveModal.PAUSED), 10f)
+        CrownUiIcons.drawPauseIcon(shapes, pause.centerX, pause.centerY, GameUiPalette.TEXT_PRIMARY, scale = 1.12f)
         if (phase == GamePhase.VIGNETTE_RAID && settings.raidTapAssist) {
-            val hBtn = HitRect(assistX, 204f, assistW, 50f)
-            val mBtn = HitRect(assistX, 146f, assistW, 50f)
-            val lBtn = HitRect(assistX, 88f, assistW, 50f)
+            val hBtn = rl.tapHigh
+            val mBtn = rl.tapMid
+            val lBtn = rl.tapLow
             addBtn(shapes, hBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.RaidTapParryHigh, 10f)
             addBtn(shapes, mBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.RaidTapParryMid, 10f)
             addBtn(shapes, lBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.RaidTapParryLow, 10f)
-            CrownUiIcons.drawUpChevronIcon(shapes, assistX + 16f, 229f, GameUiPalette.ACCENT_WARN, scale = 0.90f)
-            CrownUiIcons.drawMidDashIcon(shapes, assistX + 16f, 171f, GameUiPalette.ACCENT_PRIMARY, scale = 0.90f)
-            CrownUiIcons.drawDownChevronIcon(shapes, assistX + 16f, 113f, GameUiPalette.ACCENT_SUCCESS, scale = 0.90f)
+            CrownUiIcons.drawUpChevronIcon(shapes, hBtn.x + 18f, hBtn.centerY, GameUiPalette.ACCENT_WARN, scale = 0.92f)
+            CrownUiIcons.drawMidDashIcon(shapes, mBtn.x + 18f, mBtn.centerY, GameUiPalette.ACCENT_PRIMARY, scale = 0.92f)
+            CrownUiIcons.drawDownChevronIcon(shapes, lBtn.x + 18f, lBtn.centerY, GameUiPalette.ACCENT_SUCCESS, scale = 0.92f)
         }
         shapes.end()
 
         if (phase == GamePhase.VIGNETTE_RAID && settings.raidTapAssist) {
+            val hBtn = rl.tapHigh
+            val mBtn = rl.tapMid
+            val lBtn = rl.tapLow
             batch.begin()
-            val labelX = assistX + 54f
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "HIGH", labelX, 229f, fontScaleFactor * UiTypography.BODY, maxWidth = 46f)
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "MID", labelX, 171f, fontScaleFactor * UiTypography.BODY, maxWidth = 46f)
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "LOW", labelX, 113f, fontScaleFactor * UiTypography.BODY, maxWidth = 46f)
+            val labelX = hBtn.x + 56f
+            GameUiPrimitives.drawCenteredText(batch, font, layout, "HIGH", labelX, hBtn.centerY, fontScaleFactor * UiTypography.BODY, maxWidth = 48f)
+            GameUiPrimitives.drawCenteredText(batch, font, layout, "MID", labelX, mBtn.centerY, fontScaleFactor * UiTypography.BODY, maxWidth = 48f)
+            GameUiPrimitives.drawCenteredText(batch, font, layout, "LOW", labelX, lBtn.centerY, fontScaleFactor * UiTypography.BODY, maxWidth = 48f)
             batch.end()
         }
     }
@@ -722,18 +849,19 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(110f, 82f, 740f, 376f)
+        val card = cardRect.set(110f, 70f, 740f, 400f)
         val active = state.activeHouse
         val targetShire = selectedShireId?.takeIf { state.shires[it]?.owner == active.id } ?: active.homeShireId
         val shire = state.shires.getValue(targetShire)
         val node = RealmMapCatalog.topology(state.scale).node(targetShire)
 
-        val f1 = HitRect(140f, 286f, 218f, 62f)
-        val f5 = HitRect(371f, 286f, 218f, 62f)
-        val k1 = HitRect(602f, 286f, 218f, 62f)
-        val c1 = HitRect(140f, 208f, 218f, 62f)
-        val keepBtn = HitRect(371f, 208f, 218f, 62f)
-        val scoutBtn = HitRect(602f, 208f, 218f, 62f)
+        val btnW = 218f
+        val btnH = MIN_TARGET
+        val row1Y = 278f
+        val row2Y = 198f
+        val c0 = 140f
+        val c1 = 371f
+        val c2 = 602f
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -742,36 +870,36 @@ class CrownHudAndModals(
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
         addModalCloseBtn(shapes, card)
 
-        addBtn(shapes, f1, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.Recruit(1, 0, 0))
-        addBtn(shapes, f5, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.Recruit(5, 0, 0))
-        addBtn(shapes, k1, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.Recruit(0, 1, 0))
-        addBtn(shapes, c1, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.Recruit(0, 0, 1))
-        addBtn(shapes, keepBtn, if (shire.hasKeep) GameUiPalette.SURFACE_HUD else GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.BuildKeep)
-        addBtn(shapes, scoutBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.HireScout)
+        addBtn(shapes, c0, row1Y, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.Recruit(1, 0, 0))
+        addBtn(shapes, c1, row1Y, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.Recruit(5, 0, 0))
+        addBtn(shapes, c2, row1Y, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.Recruit(0, 1, 0))
+        addBtn(shapes, c0, row2Y, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.Recruit(0, 0, 1))
+        addBtn(shapes, c1, row2Y, btnW, btnH, if (shire.hasKeep) GameUiPalette.SURFACE_HUD else GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.BuildKeep)
+        addBtn(shapes, c2, row2Y, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.HireScout)
         shapes.end()
 
         batch.begin()
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "MUSTER & FORTIFY - ${node.name.uppercase()}",
-            480f, 422f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD,
-            maxWidth = 590f,
+            480f, 428f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD,
+            maxWidth = card.w - 164f,
         )
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             "Treasury: ${active.gold}g  |  Scouts: ${active.scouts}/${UnitCosts.MAX_SCOUTS}  |  Season: ${state.season.displayName}",
-            480f, 380f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
+            480f, 376f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
             maxWidth = 680f,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1 Foot (${CampaignEngine.footmanBatchCost(1, state.season)}g)", f1.x + f1.w * 0.5f, f1.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = f1.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+5 Foot (${CampaignEngine.footmanBatchCost(5, state.season)}g)", f5.x + f5.w * 0.5f, f5.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = f5.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1 Knight (${CampaignEngine.knightCost(state.activeEvent)}g)", k1.x + k1.w * 0.5f, k1.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = k1.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1 Catapult (${UnitCosts.CATAPULT}g)", c1.x + c1.w * 0.5f, c1.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = c1.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, if (shire.hasKeep) "KEEP BUILT" else "KEEP (${UnitCosts.KEEP}g)", keepBtn.x + keepBtn.w * 0.5f, keepBtn.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = keepBtn.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "SCOUT (${UnitCosts.SCOUT}g)", scoutBtn.x + scoutBtn.w * 0.5f, scoutBtn.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = scoutBtn.w - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1 Foot (${CampaignEngine.footmanBatchCost(1, state.season)}g)", c0 + btnW * 0.5f, row1Y + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+5 Foot (${CampaignEngine.footmanBatchCost(5, state.season)}g)", c1 + btnW * 0.5f, row1Y + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1 Knight (${CampaignEngine.knightCost(state.activeEvent)}g)", c2 + btnW * 0.5f, row1Y + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1 Catapult (${UnitCosts.CATAPULT}g)", c0 + btnW * 0.5f, row2Y + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, if (shire.hasKeep) "KEEP BUILT" else "KEEP (${UnitCosts.KEEP}g)", c1 + btnW * 0.5f, row2Y + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "SCOUT (${UnitCosts.SCOUT}g)", c2 + btnW * 0.5f, row2Y + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             "Garrison: ${shire.garrison.footmen} Foot, ${shire.garrison.knights} Knights, ${shire.garrison.catapults} Catapults",
-            480f, 140f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            480f, 130f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             maxWidth = 700f,
         )
         batch.end()
@@ -787,14 +915,28 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val rivals = state.houses.values.filter { it.id != state.activeHouseId && !it.eliminated }
-        if (rivals.none { it.id == selectedDiplomacyTarget } && rivals.isNotEmpty()) {
-            selectedDiplomacyTarget = rivals.first().id
+        populateLivingRivals(state)
+        var targetValid = false
+        for (i in 0 until rivalsBuf.size) {
+            if (rivalsBuf[i].id == selectedDiplomacyTarget) {
+                targetValid = true
+                break
+            }
         }
-        val card = HitRect(90f, 78f, 780f, 384f)
-        val truceBtn = HitRect(120f, 148f, 228f, 62f)
-        val tributeBtn = HitRect(366f, 148f, 228f, 62f)
-        val giftBtn = HitRect(612f, 148f, 228f, 62f)
+        if (!targetValid && rivalsBuf.isNotEmpty()) {
+            selectedDiplomacyTarget = rivalsBuf[0].id
+        }
+
+        val card = cardRect.set(90f, 64f, 780f, 412f)
+        val btnW = 228f
+        val btnH = MIN_TARGET
+        val actionY = 144f
+
+        val visibleCount = rivalsBuf.size.coerceAtMost(5)
+        val tabGap = 10f
+        val tabW = if (visibleCount > 0) (720f - tabGap * (visibleCount - 1)) / visibleCount else 136f
+        val tabY = 320f
+        val tabH = MIN_TARGET
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -803,37 +945,36 @@ class CrownHudAndModals(
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
         addModalCloseBtn(shapes, card)
 
-        val visibleRivals = rivals.take(5)
-        val tabGap = 10f
-        val tabW = if (visibleRivals.isNotEmpty()) (720f - tabGap * (visibleRivals.size - 1)) / visibleRivals.size else 136f
-        visibleRivals.forEachIndexed { idx, r ->
-            val tab = HitRect(120f + idx * (tabW + tabGap), 324f, tabW, 56f)
+        for (idx in 0 until visibleCount) {
+            val r = rivalsBuf[idx]
             val isSel = r.id == selectedDiplomacyTarget
             addBtn(
-                shapes, tab,
+                shapes,
+                120f + idx * (tabW + tabGap), tabY, tabW, tabH,
                 if (isSel) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_HUD,
-                Color.valueOf(r.id.colorHex),
+                houseColor(r.id),
                 HudAction.SelectDiplomacyTarget(r.id),
                 10f,
             )
         }
 
-        addBtn(shapes, truceBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.DiplomacyTruce(selectedDiplomacyTarget))
-        addBtn(shapes, tributeBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.DiplomacyTribute(selectedDiplomacyTarget))
-        addBtn(shapes, giftBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.DiplomacyGift(selectedDiplomacyTarget))
+        addBtn(shapes, 120f, actionY, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.DiplomacyTruce(selectedDiplomacyTarget))
+        addBtn(shapes, 366f, actionY, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.DiplomacyTribute(selectedDiplomacyTarget))
+        addBtn(shapes, 612f, actionY, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.DiplomacyGift(selectedDiplomacyTarget))
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ROYAL ENVOY & DIPLOMACY", 480f, 426f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 620f)
-        visibleRivals.forEachIndexed { idx, r ->
-            val tab = HitRect(120f + idx * (tabW + tabGap), 324f, tabW, 56f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "ROYAL ENVOY & DIPLOMACY", 480f, 434f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = card.w - 164f)
+        for (idx in 0 until visibleCount) {
+            val r = rivalsBuf[idx]
+            val tx = 120f + idx * (tabW + tabGap)
             val shortTab = r.id.displayName.removePrefix("House ")
-            batch.draw(sprites.crestFor(r.id), tab.x + 10f, tab.y + 14f, 28f, 28f)
+            batch.draw(sprites.crestFor(r.id), tx + 10f, tabY + (tabH - 28f) * 0.5f, 28f, 28f)
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout, shortTab,
-                tab.x + 42f + (tab.w - 50f) * 0.5f, tab.y + 28f,
-                fontScaleFactor * UiTypography.BODY, Color.valueOf(r.id.colorHex),
-                maxWidth = tab.w - 50f,
+                tx + 42f + (tabW - 50f) * 0.5f, tabY + tabH * 0.5f,
+                fontScaleFactor * UiTypography.BODY, houseColor(r.id),
+                maxWidth = tabW - 50f,
             )
         }
         val rel = DiplomacySystem.relationBetween(state, state.activeHouseId, selectedDiplomacyTarget)
@@ -841,12 +982,12 @@ class CrownHudAndModals(
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             "${selectedDiplomacyTarget.lordName}  |  Relation: ${rel.relation}  |  Truce: ${rel.truceTurnsRemaining}t  |  Gold: ${tHouse?.gold ?: 0}g",
-            480f, 268f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY,
+            480f, 264f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY,
             maxWidth = 740f,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "TRUCE (${DiplomacySystem.TRUCE_COST_GOLD}g)", truceBtn.x + truceBtn.w * 0.5f, truceBtn.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = truceBtn.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "DEMAND TRIBUTE", tributeBtn.x + tributeBtn.w * 0.5f, tributeBtn.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = tributeBtn.w - 16f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "GIFT (${DiplomacySystem.GIFT_COST_GOLD}g)", giftBtn.x + giftBtn.w * 0.5f, giftBtn.y + 31f, fontScaleFactor * UiTypography.BUTTON, maxWidth = giftBtn.w - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "TRUCE (${DiplomacySystem.TRUCE_COST_GOLD}g)", 120f + btnW * 0.5f, actionY + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "DEMAND TRIBUTE", 366f + btnW * 0.5f, actionY + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "GIFT (${DiplomacySystem.GIFT_COST_GOLD}g)", 612f + btnW * 0.5f, actionY + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 16f)
         batch.end()
     }
 
@@ -860,10 +1001,13 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(100f, 68f, 760f, 404f)
-        val b1 = HitRect(130f, 304f, 700f, 76f)
-        val b2 = HitRect(130f, 212f, 700f, 76f)
-        val b3 = HitRect(130f, 120f, 700f, 76f)
+        val card = cardRect.set(100f, 64f, 760f, 412f)
+        val rowX = 130f
+        val rowW = 700f
+        val rowH = 76f
+        val y0 = 304f
+        val y1 = 212f
+        val y2 = 120f
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -871,25 +1015,27 @@ class CrownHudAndModals(
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_SUCCESS, 16f)
         addModalCloseBtn(shapes, card)
-        addBtn(shapes, b1, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.UseBriarwood(BriarwoodPower.AMBUSH))
-        addBtn(shapes, b2, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.UseBriarwood(BriarwoodPower.VAULT_GUIDE))
-        addBtn(shapes, b3, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.UseBriarwood(BriarwoodPower.FOREST_LEVIES))
+        addBtn(shapes, rowX, y0, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.UseBriarwood(BriarwoodPower.AMBUSH))
+        addBtn(shapes, rowX, y1, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.UseBriarwood(BriarwoodPower.VAULT_GUIDE))
+        addBtn(shapes, rowX, y2, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.UseBriarwood(BriarwoodPower.FOREST_LEVIES))
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.crestBriarwood, 128f, 406f, 52f, 52f)
+        batch.draw(sprites.crestBriarwood, 128f, 408f, 52f, 52f)
         GameUiPrimitives.drawLeftText(
             batch, font, layout, "KESTREL OF BRIARWOOD (Favor: ${state.activeHouse.favor}/3)",
-            192f, 432f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_SUCCESS,
-            maxWidth = 592f,
+            192f, 434f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_SUCCESS,
+            maxWidth = 580f,
         )
-        listOf(
-            b1 to BriarwoodPower.AMBUSH,
-            b2 to BriarwoodPower.VAULT_GUIDE,
-            b3 to BriarwoodPower.FOREST_LEVIES,
-        ).forEach { (rect, power) ->
-            GameUiPrimitives.drawCenteredText(batch, font, layout, power.label.uppercase(), 480f, rect.y + 52f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ACCENT_SUCCESS, maxWidth = rect.w - 24f)
-            GameUiPrimitives.drawCenteredText(batch, font, layout, power.description, 480f, rect.y + 24f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY, maxWidth = rect.w - 24f)
+        for (i in 0 until BRIARWOOD_POWERS.size) {
+            val power = BRIARWOOD_POWERS[i]
+            val ry = when (i) {
+                0 -> y0
+                1 -> y1
+                else -> y2
+            }
+            GameUiPrimitives.drawCenteredText(batch, font, layout, power.label.uppercase(), 480f, ry + 52f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ACCENT_SUCCESS, maxWidth = rowW - 24f)
+            GameUiPrimitives.drawCenteredText(batch, font, layout, power.description, 480f, ry + 24f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY, maxWidth = rowW - 24f)
         }
         batch.end()
     }
@@ -904,38 +1050,50 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val rivals = state.houses.values.filter { it.id != state.activeHouseId && !it.eliminated }
-        if (rivals.none { it.id == selectedJoustRival } && rivals.isNotEmpty()) {
-            selectedJoustRival = rivals.first().id
+        populateLivingRivals(state)
+        var rivalValid = false
+        for (i in 0 until rivalsBuf.size) {
+            if (rivalsBuf[i].id == selectedJoustRival) {
+                rivalValid = true
+                break
+            }
         }
-        val card = HitRect(120f, 54f, 720f, 432f)
-        val w1 = HitRect(156f, 294f, 648f, 58f)
-        val w2 = HitRect(156f, 224f, 648f, 58f)
-        val w3 = HitRect(156f, 154f, 648f, 58f)
-        val closeBtn = HitRect(370f, 76f, 220f, 54f)
+        if (!rivalValid && rivalsBuf.isNotEmpty()) {
+            selectedJoustRival = rivalsBuf[0].id
+        }
+        val card = cardRect.set(120f, 44f, 720f, 452f)
+        val rowX = 156f
+        val rowW = 648f
+        val rowH = MIN_TARGET
+        val w1Y = 312f
+        val w2Y = 238f
+        val w3Y = 164f
+        val closeX = 370f
+        val closeY = 66f
+        val closeW = 220f
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ROYAL_GOLD, 16f)
-        addBtn(shapes, w1, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.StartJoust(selectedJoustRival, JoustWager.FAME))
-        addBtn(shapes, w2, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.StartJoust(selectedJoustRival, JoustWager.GOLD))
-        addBtn(shapes, w3, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.StartJoust(selectedJoustRival, JoustWager.BORDER_SHIRE))
-        addBtn(shapes, closeBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal)
+        addBtn(shapes, rowX, w1Y, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.StartJoust(selectedJoustRival, JoustWager.FAME))
+        addBtn(shapes, rowX, w2Y, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.StartJoust(selectedJoustRival, JoustWager.GOLD))
+        addBtn(shapes, rowX, w3Y, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.StartJoust(selectedJoustRival, JoustWager.BORDER_SHIRE))
+        addBtn(shapes, closeX, closeY, closeW, rowH, GameUiPalette.SURFACE_HUD, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal)
         shapes.end()
 
         batch.begin()
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "GRAND JOUST VS ${selectedJoustRival.lordName.uppercase()}",
-            480f, 444f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD,
+            480f, 456f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD,
             maxWidth = 680f,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "Choose tournament wager to ride:", 480f, 394f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 680f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, JoustWager.FAME.label, 480f, w1.y + 29f, fontScaleFactor * UiTypography.BUTTON, maxWidth = w1.w - 24f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, JoustWager.GOLD.label, 480f, w2.y + 29f, fontScaleFactor * UiTypography.BUTTON, maxWidth = w2.w - 24f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, JoustWager.BORDER_SHIRE.label, 480f, w3.y + 29f, fontScaleFactor * UiTypography.BUTTON, maxWidth = w3.w - 24f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", 480f, closeBtn.y + 27f, fontScaleFactor * UiTypography.CTA)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "Choose tournament wager to ride:", 480f, 408f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 680f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, JoustWager.FAME.label, 480f, w1Y + rowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = rowW - 24f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, JoustWager.GOLD.label, 480f, w2Y + rowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = rowW - 24f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, JoustWager.BORDER_SHIRE.label, 480f, w3Y + rowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = rowW - 24f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", 480f, closeY + rowH * 0.5f, fontScaleFactor * UiTypography.CTA)
         batch.end()
     }
 
@@ -949,31 +1107,38 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val rivals = state.houses.values.filter { it.id != state.activeHouseId && !it.eliminated }.take(3)
-        val card = HitRect(120f, 54f, 720f, 432f)
-        val closeBtn = HitRect(370f, 76f, 220f, 54f)
+        populateLivingRivals(state)
+        val visibleCount = rivalsBuf.size.coerceAtMost(3)
+        val card = cardRect.set(120f, 44f, 720f, 452f)
+        val rowX = 156f
+        val rowW = 648f
+        val rowH = MIN_TARGET
+        val closeX = 370f
+        val closeY = 66f
+        val closeW = 220f
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_DANGER, 16f)
-        rivals.forEachIndexed { idx, r ->
-            val row = HitRect(156f, 294f - idx * 70f, 648f, 58f)
-            addBtn(shapes, row, GameUiPalette.SURFACE_ELEVATED, Color.valueOf(r.id.colorHex), HudAction.StartRaid(r.id))
+        for (idx in 0 until visibleCount) {
+            val r = rivalsBuf[idx]
+            addBtn(shapes, rowX, 312f - idx * 74f, rowW, rowH, GameUiPalette.SURFACE_ELEVATED, houseColor(r.id), HudAction.StartRaid(r.id))
         }
-        addBtn(shapes, closeBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal)
+        addBtn(shapes, closeX, closeY, closeW, rowH, GameUiPalette.SURFACE_HUD, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "NIGHT CASTLE RAID TARGET", 480f, 444f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_DANGER, maxWidth = 680f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "Infiltrate a rival treasury & rescue captives:", 480f, 394f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 680f)
-        rivals.forEachIndexed { idx, r ->
-            val rowY = 294f - idx * 70f
-            batch.draw(sprites.crestFor(r.id), 172f, rowY + 13f, 32f, 32f)
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "RAID ${r.id.displayName.uppercase()} (${r.gold}g Treasury)", 496f, rowY + 29f, fontScaleFactor * UiTypography.BUTTON, maxWidth = 572f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "NIGHT CASTLE RAID TARGET", 480f, 456f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_DANGER, maxWidth = 680f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "Infiltrate a rival treasury & rescue captives:", 480f, 408f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 680f)
+        for (idx in 0 until visibleCount) {
+            val r = rivalsBuf[idx]
+            val rowY = 312f - idx * 74f
+            batch.draw(sprites.crestFor(r.id), 172f, rowY + (rowH - 32f) * 0.5f, 32f, 32f)
+            GameUiPrimitives.drawCenteredText(batch, font, layout, "RAID ${r.id.displayName.uppercase()} (${r.gold}g Treasury)", 496f, rowY + rowH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = 572f)
         }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", 480f, closeBtn.y + 27f, fontScaleFactor * UiTypography.CTA)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", 480f, closeY + rowH * 0.5f, fontScaleFactor * UiTypography.CTA)
         batch.end()
     }
 
@@ -991,36 +1156,35 @@ class CrownHudAndModals(
         val topo = RealmMapCatalog.topology(state.scale)
         val fromName = topo.node(prompt.fromShireId).name
         val toName = topo.node(prompt.toShireId).name
-        val card = HitRect(130f, 84f, 700f, 372f)
-        val cancelBtn = HitRect(170f, 110f, 260f, 58f)
-        val confirmBtn = HitRect(470f, 110f, 320f, 58f)
+        val card = cardRect.set(130f, 76f, 700f, 388f)
+        val btnY = 104f
+        val btnH = MIN_TARGET
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ROYAL_GOLD, 16f)
-        addBtn(shapes, cancelBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal)
-        addBtn(shapes, confirmBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.ConfirmMarch(prompt.fromShireId, prompt.toShireId))
+        addBtn(shapes, 170f, btnY, 260f, btnH, GameUiPalette.SURFACE_HUD, GameUiPalette.BORDER_SUBTLE, HudAction.CloseModal)
+        addBtn(shapes, 470f, btnY, 320f, btnH, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.ConfirmMarch(prompt.fromShireId, prompt.toShireId))
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "MARCH: $fromName TO $toName", 480f, 408f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 660f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "MARCH: $fromName TO $toName", 480f, 412f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 660f)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             "Odds: ${prompt.preview.oddsLabel.label} (${prompt.preview.attackScore.toInt()} vs ${prompt.preview.defenseScore.toInt()})",
-            480f, 336f, fontScaleFactor * UiTypography.CTA, GameUiPalette.TEXT_PRIMARY,
+            480f, 338f, fontScaleFactor * UiTypography.CTA, GameUiPalette.TEXT_PRIMARY,
             maxWidth = 660f,
         )
-        val mod = buildString {
-            if (prompt.preview.keepBonusApplied) append("Keep +50%  ")
-            if (prompt.preview.winterMoralePenalty) append("Winter -15%  ")
-            if (prompt.preview.ambushApplied) append("Briarwood Ambush -25%")
-            if (isEmpty()) append("Standard Open-Field Engagement")
-        }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, mod, 480f, 268f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 660f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", cancelBtn.x + cancelBtn.w * 0.5f, cancelBtn.y + 29f, fontScaleFactor * UiTypography.CTA)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "SOUND THE CHARGE", confirmBtn.x + confirmBtn.w * 0.5f, confirmBtn.y + 29f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = confirmBtn.w - 20f)
+        modSb.setLength(0)
+        if (prompt.preview.keepBonusApplied) modSb.append("Keep +50%  ")
+        if (prompt.preview.winterMoralePenalty) modSb.append("Winter -15%  ")
+        if (prompt.preview.ambushApplied) modSb.append("Briarwood Ambush -25%")
+        if (modSb.isEmpty()) modSb.append("Standard Open-Field Engagement")
+        GameUiPrimitives.drawCenteredText(batch, font, layout, modSb.toString(), 480f, 270f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 660f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", 170f + 130f, btnY + btnH * 0.5f, fontScaleFactor * UiTypography.CTA)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "SOUND THE CHARGE", 470f + 160f, btnY + btnH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = 300f)
         batch.end()
     }
 
@@ -1035,29 +1199,33 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(80f, 44f, 800f, 452f)
-        val okBtn = HitRect(360f, 68f, 240f, 56f)
+        val card = cardRect.set(80f, 40f, 800f, 460f)
+        val okX = 360f
+        val okY = 62f
+        val okW = 240f
+        val okH = MIN_TARGET
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
         addModalCloseBtn(shapes, card)
-        addBtn(shapes, okBtn, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.CloseModal)
+        addBtn(shapes, okX, okY, okW, okH, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.CloseModal)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, title, 480f, 454f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = card.w - 148f)
-        var cursorY = 406f
-        lines.take(5).forEach { line ->
+        GameUiPrimitives.drawCenteredText(batch, font, layout, title, 480f, 458f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = card.w - 164f)
+        var cursorY = 408f
+        val count = lines.size.coerceAtMost(5)
+        for (i in 0 until count) {
             val blockH = GameUiPrimitives.drawWrappedCenteredText(
-                batch, font, layout, line,
+                batch, font, layout, lines[i],
                 480f, cursorY, 730f,
                 fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             )
-            cursorY -= blockH + 18f
+            cursorY -= blockH + 16f
         }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CONTINUE", 480f, okBtn.y + 28f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CONTINUE", 480f, okY + okH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
         batch.end()
     }
 
@@ -1070,17 +1238,7 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        renderSimpleInfoModal(
-            batch, shapes, font,
-            "HOW TO RULE ELDERMERE",
-            listOf(
-                "1. Tap any shire to inspect; drag friendly army to a neighbor to march.",
-                "2. Hold >= 65% shires & >= 12 Fame for Royal Mandate, or conquer all Keeps.",
-                "3. Seasons: Spring -15% levies, Summer +1g tax, Autumn +25% raid loot, Winter ice bridges.",
-                "4. Use Grand Joust, Castle Raid, Diplomacy & Briarwood Favor to outwit Barons.",
-            ),
-            leftX, bottomY, worldW, worldH,
-        )
+        renderSimpleInfoModal(batch, shapes, font, "HOW TO RULE ELDERMERE", HELP_LINES, leftX, bottomY, worldW, worldH)
     }
 
     private fun renderPauseModal(
@@ -1093,42 +1251,61 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(240f, 114f, 480f, 312f)
-        val resumeBtn = HitRect(276f, 276f, 408f, 58f)
+        val card = cardRect.set(240f, 106f, 480f, 328f)
+        val resumeX = 276f
+        val resumeY = 278f
+        val resumeW = 408f
+        val resumeH = MIN_TARGET
         val utilCount = if (inCampaign) 3 else 2
-        val utilRow = CrownUiControls.horizontalRowBounds(276f, 178f, 408f, 60f, utilCount, 15f)
+        val utilGap = 15f
+        val utilY = 184f
+        val utilH = MIN_TARGET
+        val utilW = (408f - utilGap * (utilCount - 1)) / utilCount
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
-        addBtn(shapes, resumeBtn, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.ResumeFromPause)
+        addBtn(shapes, resumeX, resumeY, resumeW, resumeH, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.ResumeFromPause)
 
-        val setRect = HitRect(utilRow[0].x, utilRow[0].y, utilRow[0].w, utilRow[0].h)
-        val abtRect = HitRect(utilRow[1].x, utilRow[1].y, utilRow[1].w, utilRow[1].h)
-        addBtn(shapes, setRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenSettings)
-        CrownUiIcons.drawSettingsGearIcon(shapes, utilRow[0].centerX, utilRow[0].centerY, GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.15f)
-        addBtn(shapes, abtRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenAbout)
-        CrownUiIcons.drawInfoIcon(shapes, utilRow[1].centerX, utilRow[1].centerY, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.15f)
+        val u0x = 276f
+        val u1x = 276f + utilW + utilGap
+        val utilCy = utilY + utilH * 0.5f
+        addBtn(shapes, u0x, utilY, utilW, utilH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenSettings)
+        CrownUiIcons.drawSettingsGearIcon(shapes, u0x + utilW * 0.5f, utilCy, GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.18f)
+        addBtn(shapes, u1x, utilY, utilW, utilH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenAbout)
+        CrownUiIcons.drawInfoIcon(shapes, u1x + utilW * 0.5f, utilCy, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 1.18f)
         if (inCampaign) {
-            val quitRect = HitRect(utilRow[2].x, utilRow[2].y, utilRow[2].w, utilRow[2].h)
-            addBtn(shapes, quitRect, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.SaveAndQuitToTitle)
-            CrownUiIcons.drawHomeIcon(shapes, utilRow[2].centerX, utilRow[2].centerY, GameUiPalette.ACCENT_DANGER, GameUiPalette.SURFACE_HUD, scale = 1.15f)
+            val u2x = 276f + (utilW + utilGap) * 2f
+            addBtn(shapes, u2x, utilY, utilW, utilH, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.SaveAndQuitToTitle)
+            CrownUiIcons.drawHomeIcon(shapes, u2x + utilW * 0.5f, utilCy, GameUiPalette.ACCENT_DANGER, GameUiPalette.SURFACE_HUD, scale = 1.18f)
         }
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "PAUSED", 480f, 386f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "RESUME", 480f, resumeBtn.y + 29f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "PAUSED", 480f, 394f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "RESUME", 480f, resumeY + resumeH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
         if (inCampaign) {
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout, "Campaign auto-saved",
-                480f, 144f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
+                480f, 142f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY,
                 maxWidth = 420f,
             )
         }
         batch.end()
+    }
+
+    private fun settingValue(settings: GameSettings, idx: Int): Boolean = when (idx) {
+        0 -> settings.musicEnabled
+        1 -> settings.soundEnabled
+        2 -> settings.hapticsEnabled
+        3 -> settings.confirmActions
+        4 -> settings.autoFastForwardAi
+        5 -> settings.joustQuickStrike
+        6 -> settings.raidTapAssist
+        7 -> settings.reducedMotion
+        else -> settings.highContrastBorders
     }
 
     private fun renderSettingsModal(
@@ -1141,19 +1318,8 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(52f, 40f, 856f, 464f)
-        val labels = listOf(
-            "Music" to settings.musicEnabled,
-            "Sound Effects" to settings.soundEnabled,
-            "Haptics" to settings.hapticsEnabled,
-            "Confirm Battles" to settings.confirmActions,
-            "Fast-Forward AI" to settings.autoFastForwardAi,
-            "Joust Quick-Strike" to settings.joustQuickStrike,
-            "Raid Tap-Assist" to settings.raidTapAssist,
-            "Reduced Motion" to settings.reducedMotion,
-            "High-Contrast Map" to settings.highContrastBorders,
-        )
-        val resetBtn = HitRect(345f, 64f, 270f, 52f)
+        val sl = cachedSettingsLayout
+        val card = cardRect.set(sl.card)
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -1162,10 +1328,9 @@ class CrownHudAndModals(
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
         addModalCloseBtn(shapes, card)
 
-        labels.forEachIndexed { idx, (_, on) ->
-            val col = idx % 2
-            val row = idx / 2
-            val r = HitRect(92f + col * 394f, 376f - row * 58f, 382f, 50f)
+        for (idx in 0 until SETTINGS_NAMES.size) {
+            val on = settingValue(settings, idx)
+            val r = sl.toggles[idx]
             val rowFill = if (on) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_HUD
             addBtn(
                 shapes,
@@ -1175,40 +1340,48 @@ class CrownHudAndModals(
                 HudAction.ToggleSetting(idx),
             )
             val iconX = r.x + 26f
-            val iconY = r.y + r.h * 0.5f
+            val iconY = r.centerY
             val iconColor = when (idx) {
                 0, 1, 2 -> if (on) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.TEXT_SECONDARY
                 7 -> if (on) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.TEXT_SECONDARY
                 else -> GameUiPalette.TEXT_PRIMARY
             }
             when (idx) {
-                0 -> CrownUiIcons.drawMusicNoteIcon(shapes, iconX, iconY, iconColor, muted = !on, scale = 0.92f)
-                1 -> CrownUiIcons.drawSpeakerIcon(shapes, iconX, iconY, iconColor, muted = !on, scale = 0.92f)
-                2 -> CrownUiIcons.drawHapticsIcon(shapes, iconX, iconY, iconColor, rowFill, muted = !on, scale = 0.92f)
-                7 -> CrownUiIcons.drawMotionIcon(shapes, iconX, iconY, iconColor, reduced = on, scale = 0.92f)
+                0 -> CrownUiIcons.drawMusicNoteIcon(shapes, iconX, iconY, iconColor, muted = !on, scale = 0.94f)
+                1 -> CrownUiIcons.drawSpeakerIcon(shapes, iconX, iconY, iconColor, muted = !on, scale = 0.94f)
+                2 -> CrownUiIcons.drawHapticsIcon(shapes, iconX, iconY, iconColor, rowFill, muted = !on, scale = 0.94f)
+                7 -> CrownUiIcons.drawMotionIcon(shapes, iconX, iconY, iconColor, reduced = on, scale = 0.94f)
             }
         }
-        addBtn(shapes, resetBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.RequestResetSave)
+        addBtn(shapes, sl.resetBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.RequestResetSave)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "SETTINGS", 480f, 468f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 680f)
-        labels.forEachIndexed { idx, (name, on) ->
-            val col = idx % 2
-            val row = idx / 2
-            val x = 92f + col * 394f
-            val y = 376f - row * 58f + 25f
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "SETTINGS",
+            sl.card.centerX, sl.titleCenterY,
+            fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD,
+            maxWidth = sl.card.w - 164f,
+        )
+        for (idx in 0 until SETTINGS_NAMES.size) {
+            val on = settingValue(settings, idx)
+            val r = sl.toggles[idx]
             val hasIcon = idx == 0 || idx == 1 || idx == 2 || idx == 7
-            val labelX = if (hasIcon) x + 48f else x + 16f
-            val labelMaxW = if (hasIcon) 252f else 286f
-            GameUiPrimitives.drawLeftText(batch, font, layout, name, labelX, y, fontScaleFactor * UiTypography.BUTTON, maxWidth = labelMaxW)
+            val labelX = if (hasIcon) r.x + 48f else r.x + 16f
+            val labelMaxW = r.w - (if (hasIcon) 118f else 86f)
+            GameUiPrimitives.drawLeftText(batch, font, layout, SETTINGS_NAMES[idx], labelX, r.centerY, fontScaleFactor * UiTypography.BUTTON, maxWidth = labelMaxW)
             GameUiPrimitives.drawRightText(
                 batch, font, layout, if (on) "ON" else "OFF",
-                x + 364f, y, fontScaleFactor * UiTypography.BUTTON,
+                r.right - 16f, r.centerY, fontScaleFactor * UiTypography.BUTTON,
                 if (on) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.TEXT_SECONDARY,
             )
         }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ABANDON SAVE", resetBtn.x + resetBtn.w * 0.5f, resetBtn.y + 26f, fontScaleFactor * UiTypography.CTA, GameUiPalette.ACCENT_DANGER, maxWidth = resetBtn.w - 18f)
+        GameUiPrimitives.drawCenteredText(
+            batch, font, layout, "ABANDON SAVE",
+            sl.resetBtn.centerX, sl.resetBtn.centerY,
+            fontScaleFactor * UiTypography.CTA, GameUiPalette.ACCENT_DANGER,
+            maxWidth = sl.resetBtn.w - 20f,
+        )
         batch.end()
     }
 
@@ -1221,23 +1394,23 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(160f, 114f, 640f, 312f)
-        val cancelBtn = HitRect(200f, 142f, 250f, 56f)
-        val confirmBtn = HitRect(510f, 142f, 250f, 56f)
+        val card = cardRect.set(160f, 108f, 640f, 324f)
+        val btnY = 136f
+        val btnH = MIN_TARGET
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_DANGER, 16f)
-        addBtn(shapes, cancelBtn, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.CloseModal)
-        addBtn(shapes, confirmBtn, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.ConfirmResetSave)
+        addBtn(shapes, 200f, btnY, 250f, btnH, GameUiPalette.ACCENT_PRIMARY, GameUiPalette.TEXT_PRIMARY, HudAction.CloseModal)
+        addBtn(shapes, 510f, btnY, 250f, btnH, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, HudAction.ConfirmResetSave)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ABANDON SAVED CAMPAIGN?", 480f, 370f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_DANGER, maxWidth = 600f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "Active campaign progress will be cleared.", 480f, 294f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_SECONDARY, maxWidth = 600f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", cancelBtn.x + cancelBtn.w * 0.5f, cancelBtn.y + 28f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CLEAR SAVE", confirmBtn.x + confirmBtn.w * 0.5f, confirmBtn.y + 28f, fontScaleFactor * UiTypography.CTA, GameUiPalette.ACCENT_DANGER)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "ABANDON SAVED CAMPAIGN?", 480f, 376f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ACCENT_DANGER, maxWidth = 600f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "Active campaign progress will be cleared.", 480f, 298f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_SECONDARY, maxWidth = 600f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CANCEL", 200f + 125f, btnY + btnH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CLEAR SAVE", 510f + 125f, btnY + btnH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.ACCENT_DANGER)
         batch.end()
     }
 
@@ -1251,7 +1424,7 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(80f, 62f, 800f, 416f)
+        val card = cardRect.set(80f, 56f, 800f, 428f)
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
@@ -1261,11 +1434,13 @@ class CrownHudAndModals(
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "HALL OF FAME", 480f, 440f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 640f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "HALL OF FAME", 480f, 442f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = card.w - 164f)
         if (entries.isEmpty()) {
             GameUiPrimitives.drawCenteredText(batch, font, layout, "No coronations recorded yet. Claim Eldermere!", 480f, 256f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_SECONDARY, maxWidth = 740f)
         } else {
-            entries.take(7).forEachIndexed { idx, e ->
+            val count = entries.size.coerceAtMost(7)
+            for (idx in 0 until count) {
+                val e = entries[idx]
                 GameUiPrimitives.drawLeftText(
                     batch, font, layout,
                     "#${idx + 1}  ${e.houseId.lordName}  |  ${e.scale.name} (${e.difficulty.label})  |  ${e.turns}t  |  ${e.score} pts",
@@ -1286,9 +1461,10 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(120f, 64f, 720f, 412f)
-        val privBtn = HitRect(156f, 118f, 304f, 56f)
-        val rateBtn = HitRect(500f, 118f, 304f, 56f)
+        val card = cardRect.set(120f, 58f, 720f, 424f)
+        val btnY = 104f
+        val btnH = MIN_TARGET
+        val btnW = 304f
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
@@ -1296,18 +1472,18 @@ class CrownHudAndModals(
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ACCENT_PRIMARY, 16f)
         GameUiPrimitives.drawRoundedRectFilled(shapes, 260f, 220f, 440f, 32f, 16f, GameUiPalette.SURFACE_ELEVATED)
         addModalCloseBtn(shapes, card)
-        addBtn(shapes, privBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenPrivacyPolicy)
-        addBtn(shapes, rateBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.RateApp)
+        addBtn(shapes, 156f, btnY, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, HudAction.OpenPrivacyPolicy)
+        addBtn(shapes, 500f, btnY, btnW, btnH, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ROYAL_GOLD, HudAction.RateApp)
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.happyPuppyLogo, 446f, 390f, 68f, 68f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "CROWN & LANCE", 480f, 362f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 560f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "Version $appVersionName ($appVersionCode)  |  Happy Puppy Apps  |  MIT", 480f, 320f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 680f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "16-bit strategy & chivalry spiritual successor", 480f, 278f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY, maxWidth = 680f)
+        batch.draw(sprites.happyPuppyLogo, 446f, 396f, 68f, 68f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "CROWN & LANCE", 480f, 366f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = card.w - 164f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "Version $appVersionName ($appVersionCode)  |  Happy Puppy Apps  |  MIT", 480f, 322f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_SECONDARY, maxWidth = 680f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "16-bit strategy & chivalry spiritual successor", 480f, 280f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY, maxWidth = 680f)
         GameUiPrimitives.drawCenteredText(batch, font, layout, "Offline - Ad-free - No data collected", 480f, 236f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_SUCCESS, maxWidth = 408f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "PRIVACY POLICY", privBtn.x + privBtn.w * 0.5f, privBtn.y + 28f, fontScaleFactor * UiTypography.BUTTON, maxWidth = privBtn.w - 20f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, rateAppSubtitle.take(24), rateBtn.x + rateBtn.w * 0.5f, rateBtn.y + 28f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD, maxWidth = rateBtn.w - 20f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "PRIVACY POLICY", 156f + btnW * 0.5f, btnY + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, maxWidth = btnW - 20f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, rateAppSubtitle.take(24), 500f + btnW * 0.5f, btnY + btnH * 0.5f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD, maxWidth = btnW - 20f)
         batch.end()
     }
 
@@ -1322,28 +1498,32 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(90f, 62f, 780f, 416f)
-        val goBtn = HitRect(350f, 88f, 260f, 58f)
+        val card = cardRect.set(90f, 56f, 780f, 428f)
+        val goX = 350f
+        val goY = 82f
+        val goW = 260f
+        val goH = MIN_TARGET
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ROYAL_GOLD, 16f)
-        addBtn(shapes, goBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.DismissVignetteRules)
+        addBtn(shapes, goX, goY, goW, goH, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.DismissVignetteRules)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, title, 480f, 434f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 740f)
-        var cursorY = 384f
-        lines.take(4).forEach { line ->
+        GameUiPrimitives.drawCenteredText(batch, font, layout, title, 480f, 438f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 740f)
+        var cursorY = 388f
+        val count = lines.size.coerceAtMost(4)
+        for (i in 0 until count) {
             val blockH = GameUiPrimitives.drawWrappedCenteredText(
-                batch, font, layout, line,
+                batch, font, layout, lines[i],
                 480f, cursorY, 710f,
                 fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             )
             cursorY -= blockH + 18f
         }
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "BEGIN", 480f, goBtn.y + 29f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "BEGIN", 480f, goY + goH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS)
         batch.end()
     }
 
@@ -1357,25 +1537,28 @@ class CrownHudAndModals(
         worldW: Float,
         worldH: Float,
     ) {
-        val card = HitRect(130f, 96f, 700f, 348f)
-        val okBtn = HitRect(330f, 124f, 300f, 58f)
+        val card = cardRect.set(130f, 90f, 700f, 360f)
+        val okX = 330f
+        val okY = 118f
+        val okW = 300f
+        val okH = MIN_TARGET
         val border = if (banner.accentSuccess) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.ACCENT_DANGER
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         shapes.color = GameUiPalette.SCRIM_MODAL
         shapes.rect(leftX, bottomY, worldW, worldH)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, border, 16f)
-        addBtn(shapes, okBtn, border, GameUiPalette.TEXT_PRIMARY, HudAction.DismissVignetteResult)
+        addBtn(shapes, okX, okY, okW, okH, border, GameUiPalette.TEXT_PRIMARY, HudAction.DismissVignetteResult)
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawCenteredText(batch, font, layout, banner.title, 480f, 392f, fontScaleFactor * UiTypography.TITLE, border, maxWidth = 660f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, banner.title, 480f, 396f, fontScaleFactor * UiTypography.TITLE, border, maxWidth = 660f)
         GameUiPrimitives.drawWrappedCenteredText(
             batch, font, layout, banner.subtitle,
-            480f, 326f, 640f,
+            480f, 330f, 640f,
             fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "RETURN TO REALM", 480f, okBtn.y + 29f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = okBtn.w - 20f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "RETURN TO REALM", 480f, okY + okH * 0.5f, fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = okW - 20f)
         batch.end()
     }
 
@@ -1398,8 +1581,11 @@ class CrownHudAndModals(
         vignetteRenderers.drawCoverBackdrop(batch, sprites.bgCoronationThrone, leftX, bottomY, worldW, worldH, 0.86f)
         batch.end()
 
-        val card = HitRect(150f, 78f, 660f, 384f)
-        val menuBtn = HitRect(340f, 108f, 280f, 58f)
+        val card = cardRect.set(150f, 76f, 660f, 388f)
+        val menuX = 340f
+        val menuY = 104f
+        val menuW = 280f
+        val menuH = MIN_TARGET
         val menuText = "MAIN MENU"
         val menuScale = fontScaleFactor * UiTypography.CTA
         font.data.setScale(menuScale)
@@ -1407,22 +1593,52 @@ class CrownHudAndModals(
         val menuIconW = 24f
         val menuIconGap = 12f
         val menuGroupW = menuIconW + menuIconGap + layout.width
-        val menuStartX = menuBtn.x + (menuBtn.w - menuGroupW) * 0.5f
-        val menuCenterY = menuBtn.y + menuBtn.h * 0.5f
+        val menuStartX = menuX + (menuW - menuGroupW) * 0.5f
+        val menuCenterY = menuY + menuH * 0.5f
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         GameUiPrimitives.drawCard(shapes, card, GameUiPalette.SURFACE_CARD, GameUiPalette.ROYAL_GOLD, 18f)
-        addBtn(shapes, menuBtn, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.BackToTitle)
+        addBtn(shapes, menuX, menuY, menuW, menuH, GameUiPalette.ROYAL_GOLD, GameUiPalette.TEXT_PRIMARY, HudAction.BackToTitle)
         CrownUiIcons.drawHomeIcon(shapes, menuStartX + menuIconW * 0.5f, menuCenterY, GameUiPalette.BG_CANVAS, GameUiPalette.ROYAL_GOLD, scale = 0.88f)
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.crestFor(v.winner), 444f, 370f, 72f, 72f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "ALL HAIL ${v.winner.lordName.uppercase()}!", 480f, 336f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 620f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, v.reason.label, 480f, 284f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ACCENT_SUCCESS, maxWidth = 620f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "Turns: ${state.turnNumber}  |  Final Score: ${v.score}", 480f, 232f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY, maxWidth = 620f)
+        batch.draw(sprites.crestFor(v.winner), 444f, 374f, 72f, 72f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "ALL HAIL ${v.winner.lordName.uppercase()}!", 480f, 340f, fontScaleFactor * UiTypography.TITLE, GameUiPalette.ROYAL_GOLD, maxWidth = 620f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, v.reason.label, 480f, 286f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ACCENT_SUCCESS, maxWidth = 620f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "Turns: ${state.turnNumber}  |  Final Score: ${v.score}", 480f, 234f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY, maxWidth = 620f)
         GameUiPrimitives.drawLeftText(batch, font, layout, menuText, menuStartX + menuIconW + menuIconGap, menuCenterY, menuScale, GameUiPalette.BG_CANVAS)
         batch.end()
+    }
+
+    companion object {
+        private const val MAX_BUTTONS = 40
+        private const val MIN_TARGET = CrownUiControls.MIN_TOUCH_TARGET
+
+        private val HELP_LINES = listOf(
+            "1. Tap any shire to inspect; drag friendly army to a neighbor to march.",
+            "2. Hold >= 65% shires & >= 12 Fame for Royal Mandate, or conquer all Keeps.",
+            "3. Seasons: Spring -15% levies, Summer +1g tax, Autumn +25% raid loot, Winter ice bridges.",
+            "4. Use Grand Joust, Castle Raid, Diplomacy & Briarwood Favor to outwit Barons.",
+        )
+
+        private val SETTINGS_NAMES = arrayOf(
+            "Music",
+            "Sound Effects",
+            "Haptics",
+            "Confirm Battles",
+            "Fast-Forward AI",
+            "Joust Quick-Strike",
+            "Raid Tap-Assist",
+            "Reduced Motion",
+            "High-Contrast Map",
+        )
+
+        private val BRIARWOOD_POWERS = arrayOf(
+            BriarwoodPower.AMBUSH,
+            BriarwoodPower.VAULT_GUIDE,
+            BriarwoodPower.FOREST_LEVIES,
+        )
     }
 }

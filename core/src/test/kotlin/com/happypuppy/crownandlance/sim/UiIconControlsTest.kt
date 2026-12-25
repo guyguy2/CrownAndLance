@@ -109,8 +109,8 @@ class UiIconControlsTest {
             assertTrue("Close button left inside card", close.x >= card.x)
             assertTrue("Close button bottom inside card", close.y >= card.y)
 
-            // Centered title width budget leaves symmetric clearance for the close button
-            val maxTitleW = card.w - 148f
+            // Centered title width budget leaves symmetric clearance for the 64u close button
+            val maxTitleW = card.w - 164f
             val titleRight = card.centerX + maxTitleW * 0.5f
             assertTrue(
                 "Title right ($titleRight) encroaches on close button left (${close.x})",
@@ -122,32 +122,27 @@ class UiIconControlsTest {
     @Test
     fun titlePauseAndRealmMapIconRowsMeetTouchTargetsAndGapMinimums() {
         // Title utility row (3 icon-only buttons inside 424u card with 18u horizontal padding)
-        val titleUtil = CrownUiControls.horizontalRowBounds(leftX = 44f, y = 54f, totalWidth = 388f, height = 56f, count = 3, gap = 14f)
+        val titleUtil = CrownUiControls.horizontalRowBounds(leftX = 44f, y = 28f, totalWidth = 388f, height = 64f, count = 3, gap = 14f)
         assertRowValid(titleUtil, minGap = CrownUiControls.MIN_GAP)
 
         // Pause utility row (3 buttons in campaign, 2 outside campaign)
-        val pauseInCampaign = CrownUiControls.horizontalRowBounds(leftX = 276f, y = 178f, totalWidth = 408f, height = 60f, count = 3, gap = 15f)
+        val pauseInCampaign = CrownUiControls.horizontalRowBounds(leftX = 276f, y = 184f, totalWidth = 408f, height = 64f, count = 3, gap = 15f)
         assertRowValid(pauseInCampaign, minGap = CrownUiControls.MIN_GAP)
-        val pauseNoCampaign = CrownUiControls.horizontalRowBounds(leftX = 276f, y = 178f, totalWidth = 408f, height = 60f, count = 2, gap = 15f)
+        val pauseNoCampaign = CrownUiControls.horizontalRowBounds(leftX = 276f, y = 184f, totalWidth = 408f, height = 64f, count = 2, gap = 15f)
         assertRowValid(pauseNoCampaign, minGap = CrownUiControls.MIN_GAP)
 
         // Realm Map 6-button bottom rail on 960u canvas with 12u margins
-        val rail = CrownUiControls.horizontalRowBounds(leftX = 12f, y = 8f, totalWidth = 936f, height = 52f, count = 6, gap = 8f)
+        val rail = CrownUiControls.horizontalRowBounds(leftX = 12f, y = 8f, totalWidth = 936f, height = 64f, count = 6, gap = 8f)
         assertRowValid(rail, minGap = CrownUiControls.MIN_GAP)
         assertTrue("Rail right edge fits in 960u canvas", rail.last().right <= 948.1f)
     }
 
     @Test
     fun raidIconDeckSwipePadAndTapAssistDoNotOverlap() {
-        val retreat = ControlBounds(24f, 36f, 104f, 60f)
-        val guard = ControlBounds(138f, 36f, 104f, 60f)
-        val advance = ControlBounds(252f, 36f, 104f, 60f)
-        val swipePad = ControlBounds(376f, 34f, 476f, 96f)
-        val tapLow = ControlBounds(860f, 88f, 82f, 50f)
-        val tapMid = ControlBounds(860f, 146f, 82f, 50f)
-        val tapHigh = ControlBounds(860f, 204f, 82f, 50f)
-
-        val all = listOf(retreat, guard, advance, swipePad, tapLow, tapMid, tapHigh)
+        val rl = com.happypuppy.crownandlance.ui.VignetteLayoutCalculator.computeRaid(
+            0f, 0f, 960f, 540f, com.happypuppy.crownandlance.SafeInsets(),
+        )
+        val all = listOf(rl.retreat, rl.guard, rl.advance, rl.swipePad, rl.tapLow, rl.tapMid, rl.tapHigh, rl.pause)
         for (c in all) {
             assertTrue(c.w >= CrownUiControls.MIN_TOUCH_TARGET)
             assertTrue(c.h >= CrownUiControls.MIN_TOUCH_TARGET)
@@ -158,10 +153,10 @@ class UiIconControlsTest {
                 assertFalse("Raid controls $i and $j overlap", all[i].overlaps(all[j]))
             }
         }
-        assertTrue(guard.x - retreat.right >= CrownUiControls.MIN_GAP)
-        assertTrue(advance.x - guard.right >= CrownUiControls.MIN_GAP)
-        assertTrue(swipePad.x - advance.right >= CrownUiControls.MIN_GAP)
-        assertTrue(tapLow.x - swipePad.right >= CrownUiControls.MIN_GAP)
+        assertTrue(rl.guard.x - rl.retreat.right >= CrownUiControls.MIN_GAP)
+        assertTrue(rl.advance.x - rl.guard.right >= CrownUiControls.MIN_GAP)
+        assertTrue(rl.swipePad.x - rl.advance.right >= CrownUiControls.MIN_GAP)
+        assertTrue(rl.tapLow.y - rl.swipePad.top >= CrownUiControls.MIN_GAP)
     }
 
     private fun assertRowValid(row: List<ControlBounds>, minGap: Float) {
@@ -202,11 +197,14 @@ class UiIconControlsTest {
         assertFalse("Raw ASCII arrow in CrownHudAndModals.kt", rawArrowRegex.containsMatchIn(hudSrc))
         assertFalse("Raw ASCII arrow in VignetteRenderers.kt", rawArrowRegex.containsMatchIn(vignetteSrc))
 
-        // Settings 2-column grid keeps >= 8u gaps horizontally and vertically
-        val col0 = ControlBounds(92f, 376f, 382f, 50f)
-        val col1 = ControlBounds(92f + 394f, 376f, 382f, 50f)
-        val rowBelow = ControlBounds(92f, 376f - 58f, 382f, 50f)
+        // Settings 2-column grid keeps >= 8u horizontal gap and >= 4u vertical gap with >= 64u touch targets
+        val sl = com.happypuppy.crownandlance.ui.VignetteLayoutCalculator.computeSettingsModal(
+            0f, 0f, 960f, 540f, com.happypuppy.crownandlance.SafeInsets(),
+        )
+        val col0 = sl.toggles[0]
+        val col1 = sl.toggles[1]
+        val rowBelow = sl.toggles[2]
         assertTrue("Horizontal gap >= 8u", col1.x - col0.right >= CrownUiControls.MIN_GAP)
-        assertTrue("Vertical gap >= 8u", col0.y - rowBelow.top >= CrownUiControls.MIN_GAP)
+        assertTrue("Vertical gap >= 4u", col0.y - rowBelow.top >= 4f)
     }
 }

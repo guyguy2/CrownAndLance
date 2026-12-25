@@ -21,6 +21,7 @@ import com.happypuppy.crownandlance.render.CrownSprites
 import com.happypuppy.crownandlance.render.RealmMapPixmapRenderer
 import com.happypuppy.crownandlance.render.VignetteRenderers
 import com.happypuppy.crownandlance.sim.BattleOutcome
+import com.happypuppy.crownandlance.sim.BattlePreview
 import com.happypuppy.crownandlance.sim.CampaignEngine
 import com.happypuppy.crownandlance.sim.CampaignScale
 import com.happypuppy.crownandlance.sim.CampaignSetupConfig
@@ -46,13 +47,17 @@ import com.happypuppy.crownandlance.sim.SiegeOutcome
 import com.happypuppy.crownandlance.sim.SplitMix64
 import com.happypuppy.crownandlance.ui.ActiveModal
 import com.happypuppy.crownandlance.ui.CrownHudAndModals
+import com.happypuppy.crownandlance.ui.GameFlowController
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
 import com.happypuppy.crownandlance.ui.HitRect
 import com.happypuppy.crownandlance.ui.HudAction
+import com.happypuppy.crownandlance.ui.NavigationResult
+import com.happypuppy.crownandlance.ui.NavigationState
 import com.happypuppy.crownandlance.ui.PendingBattlePrompt
 import com.happypuppy.crownandlance.ui.StartupSplashController
 import com.happypuppy.crownandlance.ui.UiTypography
+import com.happypuppy.crownandlance.ui.VignetteLayoutCalculator
 import com.happypuppy.crownandlance.ui.VignetteResultBanner
 
 class CrownAndLanceGdxGame(
@@ -77,6 +82,7 @@ class CrownAndLanceGdxGame(
 
     private val startupSplash = StartupSplashController()
     private val splashLayout = GlyphLayout()
+    private val splashScratchColor = Color()
     private val touchWorld = Vector2()
     private val shakeOffset = FloatArray(2)
     private var rng = SplitMix64(1149L)
@@ -84,11 +90,38 @@ class CrownAndLanceGdxGame(
     private var phase: GamePhase = GamePhase.TITLE
     private var phaseBeforePause: GamePhase = GamePhase.TITLE
     private var activeModal: ActiveModal = ActiveModal.NONE
+    private var modalBeforePause: ActiveModal = ActiveModal.NONE
 
     private var settings: GameSettings = GameSettings()
     private var hallOfFame: List<HallOfFameEntry> = emptyList()
     private var campaign: CampaignState? = null
     private var savedCampaignSnapshot: String = ""
+    private var hasSavedCampaign: Boolean = false
+
+    // Cached SafeInsets & BattlePreview for allocation-free render()
+    private var cachedSafeWorldInsets = SafeInsets()
+    private var lastRawSafeL = Float.NaN
+    private var lastRawSafeT = Float.NaN
+    private var lastRawSafeR = Float.NaN
+    private var lastRawSafeB = Float.NaN
+    private var lastSafeWorldW = Float.NaN
+    private var lastSafeWorldH = Float.NaN
+    private var lastSafeGfxW = -1
+    private var lastSafeGfxH = -1
+
+    private var lastLayoutLeft = Float.NaN
+    private var lastLayoutBottom = Float.NaN
+    private var lastLayoutW = Float.NaN
+    private var lastLayoutH = Float.NaN
+    private var lastLayoutSafeL = Float.NaN
+    private var lastLayoutSafeT = Float.NaN
+    private var lastLayoutSafeR = Float.NaN
+    private var lastLayoutSafeB = Float.NaN
+
+    private var cachedBattlePreview: BattlePreview? = null
+    private var lastPreviewCampaign: CampaignState? = null
+    private var lastPreviewOrigin: Int? = null
+    private var lastPreviewTarget: Int? = null
 
     private var setupConfig = CampaignSetupConfig()
     private var passPlayCount: Int = 1
@@ -179,6 +212,7 @@ class CrownAndLanceGdxGame(
         settings = CrownSaveCodec.decodeSettings(store.getString(KEY_SETTINGS))
         hallOfFame = CrownSaveCodec.decodeHallOfFame(store.getString(KEY_HALL_OF_FAME))
         savedCampaignSnapshot = store.getString(KEY_CAMPAIGN)
+        hasSavedCampaign = CrownSaveCodec.decodeCampaign(savedCampaignSnapshot) != null
         systemReducedMotion = bridge.systemReducedMotionProvider()
 
         sprites = CrownSprites()
@@ -362,6 +396,9 @@ class CrownAndLanceGdxGame(
         if (::audio.isInitialized) {
             audio.reducedMotion = settings.reducedMotion || systemReducedMotion
         }
+        if (::mapPixmapRenderer.isInitialized) {
+            mapPixmapRenderer.invalidateTexture()
+        }
     }
 
     override fun render() {
@@ -402,6 +439,7 @@ class CrownAndLanceGdxGame(
         val leftX = camera.position.x - worldW * 0.5f - shakeOffset[0]
         val bottomY = camera.position.y - worldH * 0.5f - shakeOffset[1]
         val safe = computeSafeWorldInsets(worldW, worldH)
+        syncVignetteRects(leftX, bottomY, worldW, worldH, safe)
 
         if (!startupSplash.isActive || startupSplash.isRevealingUnderlying) {
             renderScene(dt, leftX, bottomY, worldW, worldH, safe)
@@ -419,15 +457,27 @@ class CrownAndLanceGdxGame(
 
     private fun renderScene(dt: Float, leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets) {
         val state = campaign
-        when (phase) {
+        val displayPhase = GameFlowController.displayPhaseFor(phase, phaseBeforePause)
+        val sceneDt = if (phase == GamePhase.PAUSED || activeModal != ActiveModal.NONE) 0f else dt
+        when (displayPhase) {
             GamePhase.REALM_MAP, GamePhase.PASS_CURTAIN, GamePhase.TURN_SUMMARY, GamePhase.PAUSED -> {
                 if (state != null) {
-                    val preview = if (inputController.mapDragOriginShire != null && inputController.mapDragTargetShire != null) {
-                        CampaignEngine.computeBattlePreview(state, state.activeHouseId, inputController.mapDragOriginShire!!, inputController.mapDragTargetShire!!)
-                    } else null
+                    val origin = inputController.mapDragOriginShire
+                    val target = inputController.mapDragTargetShire
+                    val preview = if (origin != null && target != null) {
+                        if (lastPreviewCampaign !== state || lastPreviewOrigin != origin || lastPreviewTarget != target) {
+                            lastPreviewCampaign = state
+                            lastPreviewOrigin = origin
+                            lastPreviewTarget = target
+                            cachedBattlePreview = CampaignEngine.computeBattlePreview(state, state.activeHouseId, origin, target)
+                        }
+                        cachedBattlePreview
+                    } else {
+                        null
+                    }
                     mapRenderer.render(
                         batch, shapes, font, state, selectedShireId,
-                        inputController.mapDragOriginShire, inputController.mapDragTargetShire,
+                        origin, target,
                         preview, settings.highContrastBorders, pulseTime,
                     )
                 }
@@ -439,7 +489,7 @@ class CrownAndLanceGdxGame(
                 vignetteRenderers.renderRaid(batch, shapes, font, re, leftX, bottomY, worldW, worldH, raidRetreatRect, raidGuardRect, raidAdvanceRect, raidSwipePadRect, raidEscapeRect, raidChestRects, raidNobleRect)
             }
             GamePhase.VIGNETTE_SIEGE -> siegeEngine?.let { se ->
-                vignetteRenderers.renderSiege(batch, shapes, font, se, dt, leftX, bottomY, worldW, worldH, siegeLooseRect, siegeAngleMinus, siegeAnglePlus, siegePowerMinus, siegePowerPlus, siegeAmmoRects)
+                vignetteRenderers.renderSiege(batch, shapes, font, se, sceneDt, leftX, bottomY, worldW, worldH, siegeLooseRect, siegeAngleMinus, siegeAnglePlus, siegePowerMinus, siegePowerPlus, siegeAmmoRects)
             }
             else -> Unit
         }
@@ -451,7 +501,7 @@ class CrownAndLanceGdxGame(
             phase = phase,
             modal = activeModal,
             state = state,
-            hasSavedCampaign = CrownSaveCodec.decodeCampaign(savedCampaignSnapshot) != null,
+            hasSavedCampaign = hasSavedCampaign,
             setupConfig = setupConfig,
             passPlayCount = passPlayCount,
             selectedShireId = selectedShireId,
@@ -474,13 +524,13 @@ class CrownAndLanceGdxGame(
     private fun renderStartupSplash(leftX: Float, bottomY: Float, worldW: Float, worldH: Float) {
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        shapes.color = Color(GameUiPalette.BG_CANVAS.r, GameUiPalette.BG_CANVAS.g, GameUiPalette.BG_CANVAS.b, startupSplash.backdropAlpha)
+        shapes.color = splashScratchColor.set(GameUiPalette.BG_CANVAS.r, GameUiPalette.BG_CANVAS.g, GameUiPalette.BG_CANVAS.b, startupSplash.backdropAlpha)
         shapes.rect(leftX, bottomY, worldW, worldH)
         val cAlpha = startupSplash.contentAlpha
         if (cAlpha > 0.01f) {
-            shapes.color = Color(0.16f, 0.22f, 0.36f, cAlpha)
+            shapes.color = splashScratchColor.set(0.16f, 0.22f, 0.36f, cAlpha)
             shapes.rect(330f, 126f, 300f, 8f)
-            shapes.color = Color(GameUiPalette.ROYAL_GOLD.r, GameUiPalette.ROYAL_GOLD.g, GameUiPalette.ROYAL_GOLD.b, cAlpha)
+            shapes.color = splashScratchColor.set(GameUiPalette.ROYAL_GOLD.r, GameUiPalette.ROYAL_GOLD.g, GameUiPalette.ROYAL_GOLD.b, cAlpha)
             shapes.rect(330f, 126f, 300f * startupSplash.progress, 8f)
         }
         shapes.end()
@@ -489,22 +539,22 @@ class CrownAndLanceGdxGame(
             val scale = startupSplash.contentScale
             val logoSize = 112f * scale
             batch.begin()
-            batch.color = Color(1f, 1f, 1f, cAlpha)
+            batch.color = splashScratchColor.set(1f, 1f, 1f, cAlpha)
             batch.draw(sprites.happyPuppyLogo, 480f - logoSize * 0.5f, 290f, logoSize, logoSize)
             GameUiPrimitives.drawCenteredText(
                 batch, font, splashLayout, "HAPPY PUPPY APPS PRESENTS",
                 480f, 256f, fontScaleFactor * UiTypography.BODY,
-                Color(GameUiPalette.TEXT_SECONDARY.r, GameUiPalette.TEXT_SECONDARY.g, GameUiPalette.TEXT_SECONDARY.b, cAlpha),
+                splashScratchColor.set(GameUiPalette.TEXT_SECONDARY.r, GameUiPalette.TEXT_SECONDARY.g, GameUiPalette.TEXT_SECONDARY.b, cAlpha),
             )
             GameUiPrimitives.drawCenteredText(
                 batch, font, splashLayout, "CROWN & LANCE",
                 480f, 206f, fontScaleFactor * UiTypography.HERO * scale,
-                Color(GameUiPalette.ROYAL_GOLD.r, GameUiPalette.ROYAL_GOLD.g, GameUiPalette.ROYAL_GOLD.b, cAlpha),
+                splashScratchColor.set(GameUiPalette.ROYAL_GOLD.r, GameUiPalette.ROYAL_GOLD.g, GameUiPalette.ROYAL_GOLD.b, cAlpha),
             )
             GameUiPrimitives.drawCenteredText(
                 batch, font, splashLayout, "TAP TO SKIP",
                 480f, 92f, fontScaleFactor * UiTypography.BODY,
-                Color(GameUiPalette.TEXT_SECONDARY.r, GameUiPalette.TEXT_SECONDARY.g, GameUiPalette.TEXT_SECONDARY.b, cAlpha),
+                splashScratchColor.set(GameUiPalette.TEXT_SECONDARY.r, GameUiPalette.TEXT_SECONDARY.g, GameUiPalette.TEXT_SECONDARY.b, cAlpha),
             )
             batch.color = Color.WHITE
             batch.end()
@@ -681,11 +731,10 @@ class CrownAndLanceGdxGame(
                 activeModal = ActiveModal.NONE
             }
             HudAction.OpenHallOfFame -> activeModal = ActiveModal.HALL_OF_FAME
-            HudAction.OpenSettings -> activeModal = ActiveModal.SETTINGS
-            HudAction.OpenAbout -> activeModal = ActiveModal.ABOUT
+            HudAction.OpenSettings -> applyNav(NavigationResult(GameFlowController.openSettings(navState())))
+            HudAction.OpenAbout -> applyNav(NavigationResult(GameFlowController.openAbout(navState())))
             HudAction.BackToTitle -> {
-                activeModal = ActiveModal.NONE
-                phase = GamePhase.TITLE
+                applyNav(GameFlowController.saveAndQuitToTitle())
             }
             HudAction.ToggleScale -> {
                 val next = if (setupConfig.scale == CampaignScale.QUICK_CROWN) CampaignScale.GRAND_REALM else CampaignScale.QUICK_CROWN
@@ -729,17 +778,10 @@ class CrownAndLanceGdxGame(
                 campaign?.let { updateCampaign(CampaignEngine.dismissPrivacyCurtain(it)) }
             }
             is HudAction.OpenModal -> {
-                if (action.modal == ActiveModal.PAUSED && phase != GamePhase.PAUSED) {
-                    phaseBeforePause = phase
-                    phase = GamePhase.PAUSED
-                }
-                activeModal = action.modal
+                applyNav(NavigationResult(GameFlowController.openModal(navState(), action.modal)))
             }
             HudAction.CloseModal -> {
-                if (activeModal == ActiveModal.PAUSED) {
-                    phase = phaseBeforePause
-                }
-                activeModal = ActiveModal.NONE
+                applyNav(GameFlowController.closeModal(navState(), campaign != null))
                 pendingBattlePrompt = null
             }
             is HudAction.Recruit -> {
@@ -890,35 +932,28 @@ class CrownAndLanceGdxGame(
             is HudAction.LaunchSiege -> launchSiegeVignette(action.fromShireId, action.toShireId)
             HudAction.EndTurn -> endCurrentTurnAndRunAi()
             HudAction.ResumeFromPause -> {
-                activeModal = ActiveModal.NONE
-                phase = phaseBeforePause
+                applyNav(NavigationResult(GameFlowController.resumeFromPause(navState(), campaign != null)))
             }
             HudAction.SaveAndQuitToTitle -> {
                 commitSaveSnapshot()
-                activeModal = ActiveModal.NONE
-                phase = GamePhase.TITLE
+                applyNav(GameFlowController.saveAndQuitToTitle())
             }
             is HudAction.ToggleSetting -> toggleSetting(action.index)
-            HudAction.RequestResetSave -> activeModal = ActiveModal.RESET_SAVE_CONFIRM
+            HudAction.RequestResetSave -> applyNav(NavigationResult(GameFlowController.requestResetSave(navState())))
             HudAction.ConfirmResetSave -> {
                 campaign = null
                 savedCampaignSnapshot = ""
+                hasSavedCampaign = false
                 store.putString(KEY_CAMPAIGN, "")
                 store.flush()
-                activeModal = ActiveModal.SETTINGS
+                applyNav(GameFlowController.confirmResetSave(navState()))
                 showBanner("Saved campaign cleared.")
             }
             HudAction.OpenPrivacyPolicy -> bridge.onOpenPrivacyPolicy()
             HudAction.RateApp -> bridge.onRateApp()
             HudAction.DismissVignetteRules -> activeModal = ActiveModal.NONE
             HudAction.DismissVignetteResult -> {
-                activeModal = ActiveModal.NONE
-                vignetteResult = null
-                joustEngine = null
-                raidEngine = null
-                siegeEngine = null
-                val cur = campaign
-                phase = if (cur?.victory != null) GamePhase.CORONATION else GamePhase.REALM_MAP
+                applyNav(GameFlowController.dismissVignetteResult(campaign?.victory != null))
             }
             HudAction.RaidTapParryHigh -> raidEngine?.attemptDirectionalParry(DuelHeight.HIGH)
             HudAction.RaidTapParryMid -> raidEngine?.attemptDirectionalParry(DuelHeight.MID)
@@ -984,10 +1019,13 @@ class CrownAndLanceGdxGame(
         var cur = campaign ?: return
         cur = CampaignEngine.endTurn(cur, rng)
         var safety = 0
-        while (cur.victory == null && !cur.activeHouse.isHuman && safety < 8) {
+        while (cur.victory == null && !cur.activeHouse.isHuman && safety < 24) {
             cur = LordAiSystem.executeAiTurn(cur, cur.activeHouseId, rng)
             cur = CampaignEngine.endTurn(cur, rng)
             safety++
+        }
+        if (cur.victory == null && !cur.activeHouse.isHuman) {
+            cur = CampaignEngine.evaluateVictory(cur)
         }
         updateCampaign(cur)
         selectedShireId = cur.activeHouse.homeShireId
@@ -1025,6 +1063,7 @@ class CrownAndLanceGdxGame(
         val cur = campaign ?: return
         val encoded = CrownSaveCodec.encodeCampaign(cur)
         savedCampaignSnapshot = encoded
+        hasSavedCampaign = true
         store.putString(KEY_CAMPAIGN, encoded)
         store.flush()
     }
@@ -1051,42 +1090,42 @@ class CrownAndLanceGdxGame(
         statusBannerTimer = 3.2f
     }
 
-    private fun handleBackKey() {
-        when {
-            activeModal != ActiveModal.NONE -> {
-                if (activeModal == ActiveModal.PAUSED) {
-                    phase = phaseBeforePause
-                }
-                activeModal = ActiveModal.NONE
-            }
-            phase == GamePhase.REALM_MAP ||
-                phase == GamePhase.VIGNETTE_JOUST ||
-                phase == GamePhase.VIGNETTE_RAID ||
-                phase == GamePhase.VIGNETTE_SIEGE -> {
-                phaseBeforePause = phase
-                phase = GamePhase.PAUSED
-                activeModal = ActiveModal.PAUSED
-                audio.stopLoops()
-            }
-            phase == GamePhase.CAMPAIGN_SETUP || phase == GamePhase.CORONATION -> {
-                phase = GamePhase.TITLE
-            }
+    private fun navState(): NavigationState =
+        NavigationState(phase, phaseBeforePause, activeModal, modalBeforePause)
+
+    private fun applyNav(res: NavigationResult) {
+        phase = res.state.phase
+        phaseBeforePause = res.state.phaseBeforePause
+        activeModal = res.state.activeModal
+        modalBeforePause = res.state.modalBeforePause
+        if (res.clearVignetteEngines) {
+            vignetteResult = null
+            joustEngine = null
+            raidEngine = null
+            siegeEngine = null
+            pendingBattlePrompt = null
         }
+        if (res.dismissVignetteResult) {
+            val cur = campaign
+            phase = if (cur?.victory != null) GamePhase.CORONATION else GamePhase.REALM_MAP
+        }
+        if (res.stopLoops) {
+            audio.stopLoops()
+        }
+        if (res.exitApp) {
+            Gdx.app.exit()
+        }
+    }
+
+    private fun handleBackKey() {
+        applyNav(GameFlowController.handleBackKey(navState(), campaign != null))
     }
 
     override fun pause() {
         audio.stopAll()
         inputController.clearAllPointers()
         commitSaveSnapshot()
-        if (phase == GamePhase.REALM_MAP ||
-            phase == GamePhase.VIGNETTE_JOUST ||
-            phase == GamePhase.VIGNETTE_RAID ||
-            phase == GamePhase.VIGNETTE_SIEGE
-        ) {
-            phaseBeforePause = phase
-            phase = GamePhase.PAUSED
-            activeModal = ActiveModal.PAUSED
-        }
+        applyNav(NavigationResult(GameFlowController.onSystemPause(navState())))
     }
 
     override fun dispose() {
@@ -1101,14 +1140,81 @@ class CrownAndLanceGdxGame(
 
     private fun computeSafeWorldInsets(worldW: Float, worldH: Float): SafeInsets {
         val raw = bridge.safeInsetsPxProvider()
-        val gh = Gdx.graphics.height.coerceAtLeast(1).toFloat()
-        val gw = Gdx.graphics.width.coerceAtLeast(1).toFloat()
-        return SafeInsets(
-            left = (raw.left / gw) * worldW,
-            top = (raw.top / gh) * worldH,
-            right = (raw.right / gw) * worldW,
-            bottom = (raw.bottom / gh) * worldH,
-        )
+        val gw = Gdx.graphics.width.coerceAtLeast(1)
+        val gh = Gdx.graphics.height.coerceAtLeast(1)
+        if (raw.left != lastRawSafeL ||
+            raw.top != lastRawSafeT ||
+            raw.right != lastRawSafeR ||
+            raw.bottom != lastRawSafeB ||
+            worldW != lastSafeWorldW ||
+            worldH != lastSafeWorldH ||
+            gw != lastSafeGfxW ||
+            gh != lastSafeGfxH
+        ) {
+            lastRawSafeL = raw.left
+            lastRawSafeT = raw.top
+            lastRawSafeR = raw.right
+            lastRawSafeB = raw.bottom
+            lastSafeWorldW = worldW
+            lastSafeWorldH = worldH
+            lastSafeGfxW = gw
+            lastSafeGfxH = gh
+            cachedSafeWorldInsets = SafeInsets(
+                left = (raw.left / gw.toFloat()) * worldW,
+                top = (raw.top / gh.toFloat()) * worldH,
+                right = (raw.right / gw.toFloat()) * worldW,
+                bottom = (raw.bottom / gh.toFloat()) * worldH,
+            )
+        }
+        return cachedSafeWorldInsets
+    }
+
+    private fun syncVignetteRects(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets) {
+        if (leftX == lastLayoutLeft &&
+            bottomY == lastLayoutBottom &&
+            worldW == lastLayoutW &&
+            worldH == lastLayoutH &&
+            safe.left == lastLayoutSafeL &&
+            safe.top == lastLayoutSafeT &&
+            safe.right == lastLayoutSafeR &&
+            safe.bottom == lastLayoutSafeB
+        ) {
+            return
+        }
+        lastLayoutLeft = leftX
+        lastLayoutBottom = bottomY
+        lastLayoutW = worldW
+        lastLayoutH = worldH
+        lastLayoutSafeL = safe.left
+        lastLayoutSafeT = safe.top
+        lastLayoutSafeR = safe.right
+        lastLayoutSafeB = safe.bottom
+
+        val jl = VignetteLayoutCalculator.computeJoust(leftX, bottomY, worldW, worldH, safe)
+        joustSpurRect.set(jl.spur)
+        joustStrikeRect.set(jl.strike)
+        joustAimBox.set(jl.aimBox)
+
+        val rl = VignetteLayoutCalculator.computeRaid(leftX, bottomY, worldW, worldH, safe)
+        raidRetreatRect.set(rl.retreat)
+        raidGuardRect.set(rl.guard)
+        raidAdvanceRect.set(rl.advance)
+        raidSwipePadRect.set(rl.swipePad)
+        raidEscapeRect.set(rl.escape)
+        for (i in 0 until raidChestRects.size) {
+            raidChestRects[i].set(rl.chests[i])
+        }
+        raidNobleRect.set(rl.noble)
+
+        val sl = VignetteLayoutCalculator.computeSiege(leftX, bottomY, worldW, worldH, safe)
+        for (i in 0 until siegeAmmoRects.size) {
+            siegeAmmoRects[i].set(sl.ammo[i])
+        }
+        siegeAngleMinus.set(sl.angleMinus)
+        siegeAnglePlus.set(sl.anglePlus)
+        siegePowerMinus.set(sl.powerMinus)
+        siegePowerPlus.set(sl.powerPlus)
+        siegeLooseRect.set(sl.loose)
     }
 
     companion object {

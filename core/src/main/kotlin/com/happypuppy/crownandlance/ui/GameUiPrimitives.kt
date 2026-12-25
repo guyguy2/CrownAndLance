@@ -30,11 +30,21 @@ object GameUiPalette {
 }
 
 data class HitRect(
-    val x: Float = 0f,
-    val y: Float = 0f,
-    val w: Float = 0f,
-    val h: Float = 0f,
+    var x: Float = 0f,
+    var y: Float = 0f,
+    var w: Float = 0f,
+    var h: Float = 0f,
 ) {
+    fun set(x: Float, y: Float, w: Float, h: Float): HitRect {
+        this.x = x
+        this.y = y
+        this.w = w
+        this.h = h
+        return this
+    }
+
+    fun set(bounds: ControlBounds): HitRect = set(bounds.x, bounds.y, bounds.w, bounds.h)
+
     fun contains(px: Float, py: Float): Boolean =
         w > 0f && h > 0f && px >= x && px <= x + w && py >= y && py <= y + h
 }

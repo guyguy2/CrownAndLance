@@ -185,10 +185,10 @@ class VignetteRenderers(
             scale = 0.88f,
         )
 
-        // Momentum meter (cleanly positioned between top readout and bottom hint)
-        val meterX = 216f
-        val meterY = 64f
-        val meterW = 456f
+        // Momentum meter (cleanly positioned between SPUR/STRIKE and clear of bottom safe inset)
+        val meterX = spurRect.x + spurRect.w + 20f
+        val meterW = (strikeRect.x - 20f - meterX).coerceAtLeast(240f)
+        val meterY = spurRect.y + 34f
         drawCardBox(shapes, meterX, meterY, meterW, 28f, radius = 10f)
         val fillRatio = ((engine.chargeMomentum - 1f) / (JoustEngine.MAX_MOMENTUM - 1f)).coerceIn(0f, 1f)
         shapes.color = if (engine.spurPulseActive) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
@@ -225,8 +225,8 @@ class VignetteRenderers(
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
             hudSb.toString(),
-            centerHudX, 114f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
-            maxWidth = 570f,
+            centerHudX, spurRect.y + 82f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
+            maxWidth = meterW + 24f,
             shadow = true,
         )
         val hintText = when (engine.subPhase) {
@@ -236,8 +236,8 @@ class VignetteRenderers(
         }
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, hintText,
-            centerHudX, 44f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_WARN,
-            maxWidth = 570f,
+            centerHudX, spurRect.y + 12f, fontScaleFactor * UiTypography.BODY, GameUiPalette.ACCENT_WARN,
+            maxWidth = meterW + 24f,
             shadow = true,
         )
         batch.end()
@@ -340,12 +340,12 @@ class VignetteRenderers(
         shapes.color = if (engine.alarmProgress > 0.75f) GameUiPalette.ACCENT_DANGER else GameUiPalette.ACCENT_WARN
         shapes.rect(312f, 420f, 336f * engine.alarmProgress, 14f)
 
-        // Enemy HP
+        // Enemy HP (positioned below the 64u top-right Pause button)
         val enemy = engine.currentEnemy
         if (enemy != null) {
-            drawCardBox(shapes, 688f, 404f, 250f, 70f, radius = 10f)
+            drawCardBox(shapes, 688f, 392f, 250f, 68f, radius = 10f)
             shapes.color = GameUiPalette.ACCENT_WARN
-            shapes.rect(700f, 422f, 226f * (enemy.hp.toFloat() / enemy.maxHp), 14f)
+            shapes.rect(700f, 408f, 226f * (enemy.hp.toFloat() / enemy.maxHp), 14f)
         }
 
         // Bottom controls (icon-only retreat, shield guard, advance)
@@ -374,7 +374,7 @@ class VignetteRenderers(
             maxWidth = 340f,
         )
         if (enemy != null) {
-            GameUiPrimitives.drawLeftText(batch, font, layout, "${enemy.name}: ${enemy.hp}", 700f, 456f, fontScaleFactor * UiTypography.BODY, maxWidth = 226f)
+            GameUiPrimitives.drawLeftText(batch, font, layout, "${enemy.name}: ${enemy.hp}", 700f, 444f, fontScaleFactor * UiTypography.BODY, maxWidth = 226f)
         }
         if (engine.stage == RaidStage.CORRIDOR_DUEL) {
             GameUiPrimitives.drawCenteredText(
@@ -506,16 +506,16 @@ class VignetteRenderers(
         // Castle HP Bars + Wind Banner + Bottom Siege Controls
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        // Top Castle integrity card
-        drawCardBox(shapes, 566f, 380f, 372f, 100f, radius = 12f)
+        // Top Castle integrity card (positioned cleanly below the 64u top-right Pause button)
+        drawCardBox(shapes, 566f, 362f, 372f, 98f, radius = 12f)
         shapes.color = GameUiPalette.ACCENT_PRIMARY
-        shapes.rect(582f, 442f, 162f * (engine.outerWallHp / 100f), 11f)
+        shapes.rect(582f, 424f, 162f * (engine.outerWallHp / 100f), 11f)
         shapes.color = GameUiPalette.ACCENT_WARN
-        shapes.rect(762f, 442f, 162f * (engine.gatehouseHp / 100f), 11f)
+        shapes.rect(762f, 424f, 162f * (engine.gatehouseHp / 100f), 11f)
         shapes.color = GameUiPalette.ACCENT_SUCCESS
-        shapes.rect(582f, 394f, 162f * (engine.battlementHp / 80f), 11f)
+        shapes.rect(582f, 376f, 162f * (engine.battlementHp / 80f), 11f)
         shapes.color = GameUiPalette.ACCENT_DANGER
-        shapes.rect(762f, 394f, 162f * (engine.garrisonMorale / 100f), 11f)
+        shapes.rect(762f, 376f, 162f * (engine.garrisonMorale / 100f), 11f)
 
         // Wind Banner
         drawCardBox(shapes, 256f, 430f, 286f, 48f, radius = 10f)
@@ -552,10 +552,10 @@ class VignetteRenderers(
         shapes.end()
 
         batch.begin()
-        GameUiPrimitives.drawLeftText(batch, font, layout, "WALL ${engine.outerWallHp}%", 582f, 464f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
-        GameUiPrimitives.drawLeftText(batch, font, layout, "GATE ${engine.gatehouseHp}%", 762f, 464f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
-        GameUiPrimitives.drawLeftText(batch, font, layout, "TOWER ${engine.battlementHp}", 582f, 416f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
-        GameUiPrimitives.drawLeftText(batch, font, layout, "MORALE ${engine.garrisonMorale}%", 762f, 416f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "WALL ${engine.outerWallHp}%", 582f, 446f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "GATE ${engine.gatehouseHp}%", 762f, 446f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "TOWER ${engine.battlementHp}", 582f, 398f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
+        GameUiPrimitives.drawLeftText(batch, font, layout, "MORALE ${engine.garrisonMorale}%", 762f, 398f, fontScaleFactor * UiTypography.COMPACT, maxWidth = 162f)
 
         val windActive = engine.wind > 0.5f || engine.wind < -0.5f
         val windDir = when {

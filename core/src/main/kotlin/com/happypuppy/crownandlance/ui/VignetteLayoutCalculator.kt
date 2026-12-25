@@ -1,0 +1,249 @@
+package com.happypuppy.crownandlance.ui
+
+import com.happypuppy.crownandlance.SafeInsets
+
+data class JoustLayout(
+    val spur: ControlBounds,
+    val strike: ControlBounds,
+    val aimBox: ControlBounds,
+    val pause: ControlBounds,
+)
+
+data class RaidLayout(
+    val retreat: ControlBounds,
+    val guard: ControlBounds,
+    val advance: ControlBounds,
+    val swipePad: ControlBounds,
+    val escape: ControlBounds,
+    val chests: List<ControlBounds>,
+    val noble: ControlBounds,
+    val tapHigh: ControlBounds,
+    val tapMid: ControlBounds,
+    val tapLow: ControlBounds,
+    val pause: ControlBounds,
+)
+
+data class SiegeLayout(
+    val ammo: List<ControlBounds>,
+    val angleMinus: ControlBounds,
+    val anglePlus: ControlBounds,
+    val powerMinus: ControlBounds,
+    val powerPlus: ControlBounds,
+    val loose: ControlBounds,
+    val pause: ControlBounds,
+)
+
+data class SettingsModalLayout(
+    val card: ControlBounds,
+    val closeBtn: ControlBounds,
+    val titleCenterY: Float,
+    val toggles: List<ControlBounds>,
+    val resetBtn: ControlBounds,
+)
+
+/**
+ * Pure-Kotlin safe-area-aware layout calculator for all vignette controls and the Settings modal.
+ * Guarantees >= 64 world units (>= 48.7dp on 411dp-tall landscape phones) on every interactive
+ * target, strict SafeInsets containment, and zero unintended overlap on 16:9 and wider viewports.
+ */
+object VignetteLayoutCalculator {
+    const val MIN_TARGET = CrownUiControls.MIN_TOUCH_TARGET
+    private const val MIN_EDGE_X = 12f
+    private const val MIN_EDGE_Y = 8f
+
+    fun safeMinX(leftX: Float, safe: SafeInsets): Float = leftX + maxOf(MIN_EDGE_X, safe.left)
+    fun safeMaxX(leftX: Float, worldW: Float, safe: SafeInsets): Float = leftX + worldW - maxOf(MIN_EDGE_X, safe.right)
+    fun safeMinY(bottomY: Float, safe: SafeInsets): Float = bottomY + maxOf(MIN_EDGE_Y, safe.bottom)
+    fun safeMaxY(bottomY: Float, worldH: Float, safe: SafeInsets): Float = bottomY + worldH - maxOf(MIN_EDGE_Y, safe.top)
+
+    fun pauseButton(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): ControlBounds {
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val maxY = safeMaxY(bottomY, worldH, safe)
+        val size = CrownUiControls.TOP_HUD_ICON_SIZE
+        return ControlBounds(maxX - size, maxY - size, size, size)
+    }
+
+    fun computeJoust(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): JoustLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val maxY = safeMaxY(bottomY, worldH, safe)
+
+        val spur = ControlBounds(minX, minY, 104f, 96f)
+        val strikeW = 168f
+        val strikeH = 72f
+        val strike = ControlBounds(maxX - strikeW, minY + 12f, strikeW, strikeH)
+
+        val aimW = 280f
+        val aimH = 256f
+        val aimX = (minX + maxX - aimW) * 0.5f
+        val aimY = maxOf(144f, minY + 104f).coerceAtMost((maxY - aimH - 8f).coerceAtLeast(minY))
+        val aimBox = ControlBounds(aimX, aimY, aimW, aimH)
+
+        return JoustLayout(
+            spur = spur,
+            strike = strike,
+            aimBox = aimBox,
+            pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
+        )
+    }
+
+    fun computeRaid(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): RaidLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val maxY = safeMaxY(bottomY, worldH, safe)
+
+        val dirW = 96f
+        val dirH = MIN_TARGET
+        val dirGap = 8f
+        val retreat = ControlBounds(minX, minY, dirW, dirH)
+        val guard = ControlBounds(retreat.right + dirGap, minY, dirW, dirH)
+        val advance = ControlBounds(guard.right + dirGap, minY, dirW, dirH)
+
+        val padX = advance.right + 12f
+        val padW = (maxX - padX).coerceAtLeast(240f)
+        val swipePad = ControlBounds(padX, minY, padW, 96f)
+
+        val escapeW = 210f
+        val escape = ControlBounds(maxX - escapeW, minY, escapeW, MIN_TARGET)
+
+        // Anchor Raid Tap-Assist stack cleanly above swipePad & escape so zero overlap on 16:9
+        val assistW = 88f
+        val assistH = MIN_TARGET
+        val assistGap = 8f
+        val assistX = maxX - assistW
+        val tapLowY = swipePad.top + 8f
+        val tapLow = ControlBounds(assistX, tapLowY, assistW, assistH)
+        val tapMid = ControlBounds(assistX, tapLow.top + assistGap, assistW, assistH)
+        val tapHigh = ControlBounds(assistX, tapMid.top + assistGap, assistW, assistH)
+
+        val chestY = maxOf(165f, swipePad.top + 12f).coerceAtMost((maxY - 140f).coerceAtLeast(minY))
+        val cx = (minX + maxX) * 0.5f
+        val chest0X = (cx - 210f).coerceAtLeast(minX + 12f)
+        val chests = listOf(
+            ControlBounds(chest0X, chestY, MIN_TARGET, MIN_TARGET),
+            ControlBounds(chest0X + 116f, chestY, MIN_TARGET, MIN_TARGET),
+            ControlBounds(chest0X + 232f, chestY, MIN_TARGET, MIN_TARGET),
+        )
+        val nobleX = (chest0X + 348f).coerceAtMost(assistX - 104f)
+        val nobleY = maxOf(160f, swipePad.top + 8f).coerceAtMost((maxY - 136f).coerceAtLeast(minY))
+        val noble = ControlBounds(nobleX, nobleY, 92f, 128f)
+
+        return RaidLayout(
+            retreat = retreat,
+            guard = guard,
+            advance = advance,
+            swipePad = swipePad,
+            escape = escape,
+            chests = chests,
+            noble = noble,
+            tapHigh = tapHigh,
+            tapMid = tapMid,
+            tapLow = tapLow,
+            pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
+        )
+    }
+
+    fun computeSiege(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): SiegeLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+
+        val usableW = (maxX - minX).coerceAtLeast(800f)
+        val btnH = MIN_TARGET
+        val stepperW = MIN_TARGET
+        val innerGap = 6f
+        val groupGap = 10f
+
+        // 4 steppers + 4 inner gaps + 3 group gaps
+        val fixedW = stepperW * 4f + innerGap * 4f + groupGap * 3f
+        val flexW = (usableW - fixedW).coerceAtLeast(480f)
+        val looseW = (flexW * 0.27f).coerceIn(128f, 176f)
+        val ammoTotal = flexW - looseW
+        val ammo0W = ammoTotal * 0.315f
+        val ammo1W = ammoTotal * 0.335f
+        val ammo2W = ammoTotal - ammo0W - ammo1W
+
+        val ammo0 = ControlBounds(minX, minY, ammo0W, btnH)
+        val ammo1 = ControlBounds(ammo0.right + innerGap, minY, ammo1W, btnH)
+        val ammo2 = ControlBounds(ammo1.right + innerGap, minY, ammo2W, btnH)
+
+        val angMinus = ControlBounds(ammo2.right + groupGap, minY, stepperW, btnH)
+        val angPlus = ControlBounds(angMinus.right + innerGap, minY, stepperW, btnH)
+
+        val pwrMinus = ControlBounds(angPlus.right + groupGap, minY, stepperW, btnH)
+        val pwrPlus = ControlBounds(pwrMinus.right + innerGap, minY, stepperW, btnH)
+
+        val loose = ControlBounds(pwrPlus.right + groupGap, minY, looseW, btnH)
+
+        return SiegeLayout(
+            ammo = listOf(ammo0, ammo1, ammo2),
+            angleMinus = angMinus,
+            anglePlus = angPlus,
+            powerMinus = pwrMinus,
+            powerPlus = pwrPlus,
+            loose = loose,
+            pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
+        )
+    }
+
+    fun computeSettingsModal(
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
+        safe: SafeInsets,
+    ): SettingsModalLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val maxY = safeMaxY(bottomY, worldH, safe)
+
+        val availW = (maxX - minX).coerceAtLeast(640f)
+        val availH = (maxY - minY).coerceAtLeast(412f)
+        val cardW = availW.coerceAtMost(856f)
+        val cardH = availH.coerceAtMost(476f)
+        val cardX = minX + (availW - cardW) * 0.5f
+        val cardY = minY + (availH - cardH) * 0.5f
+        val card = ControlBounds(cardX, cardY, cardW, cardH)
+
+        val closeBtn = CrownUiControls.modalCloseBounds(card.x, card.y, card.w, card.h)
+        val titleCenterY = closeBtn.centerY
+
+        // 5-row x 2-col grid: slots 0..8 are the 9 settings toggles, slot 9 (col 1, row 4) is ABANDON SAVE
+        val padX = 18f
+        val colGap = 14f
+        val colW = (card.w - padX * 2f - colGap) * 0.5f
+        val rowH = MIN_TARGET
+        val gridTop = closeBtn.y - 8f
+        val gridBottom = card.y + 10f
+        val gridAvailH = (gridTop - gridBottom).coerceAtLeast(rowH * 5f + 16f)
+        val rowGap = ((gridAvailH - rowH * 5f) / 4f).coerceIn(4f, 12f)
+        val totalGridH = rowH * 5f + rowGap * 4f
+        val startTop = gridBottom + (gridAvailH + totalGridH) * 0.5f
+
+        val toggles = ArrayList<ControlBounds>(9)
+        for (idx in 0 until 9) {
+            val col = idx % 2
+            val row = idx / 2
+            val x = card.x + padX + col * (colW + colGap)
+            val y = startTop - rowH - row * (rowH + rowGap)
+            toggles.add(ControlBounds(x, y, colW, rowH))
+        }
+        val resetBtn = ControlBounds(
+            x = card.x + padX + (colW + colGap),
+            y = startTop - rowH - 4 * (rowH + rowGap),
+            w = colW,
+            h = rowH,
+        )
+
+        return SettingsModalLayout(
+            card = card,
+            closeBtn = closeBtn,
+            titleCenterY = titleCenterY,
+            toggles = toggles,
+            resetBtn = resetBtn,
+        )
+    }
+}
