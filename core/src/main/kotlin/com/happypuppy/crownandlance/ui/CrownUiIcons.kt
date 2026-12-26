@@ -21,6 +21,24 @@ object CrownUiIcons {
     private val GEAR_COS = FloatArray(8) { i -> cos(i * 45.0 * PI / 180.0).toFloat() }
     private val GEAR_SIN = FloatArray(8) { i -> sin(i * 45.0 * PI / 180.0).toFloat() }
 
+    // Precomputed longbow stave arc (-65..+65 deg, zero per-frame trig)
+    private const val BOW_SEGMENTS = 8
+    private val BOW_COS = FloatArray(BOW_SEGMENTS + 1) { i ->
+        cos((-65.0 + i * (130.0 / BOW_SEGMENTS)) * PI / 180.0).toFloat()
+    }
+    private val BOW_SIN = FloatArray(BOW_SEGMENTS + 1) { i ->
+        sin((-65.0 + i * (130.0 / BOW_SEGMENTS)) * PI / 180.0).toFloat()
+    }
+
+    // Precomputed right-half semicircle unit vectors (-90..+90 deg, zero per-frame trig)
+    private const val HALF_CIRCLE_SEGMENTS = 12
+    private val HALF_CIRCLE_COS = FloatArray(HALF_CIRCLE_SEGMENTS + 1) { i ->
+        cos((-90.0 + i * (180.0 / HALF_CIRCLE_SEGMENTS)) * PI / 180.0).toFloat()
+    }
+    private val HALF_CIRCLE_SIN = FloatArray(HALF_CIRCLE_SEGMENTS + 1) { i ->
+        sin((-90.0 + i * (180.0 / HALF_CIRCLE_SEGMENTS)) * PI / 180.0).toFloat()
+    }
+
     fun drawPauseIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
         val barW = 5.2f * scale
         val barH = 18.0f * scale
@@ -441,6 +459,452 @@ object CrownUiIcons {
             shapes.rect(cx - 8.4f * scale, cy - 5.2f * scale, 5.6f * scale, 2.0f * scale)
         } else {
             shapes.rect(cx - 9.2f * scale, cy - 1.0f * scale, 5.8f * scale, 2.0f * scale)
+        }
+    }
+
+    /**
+     * Crisp minus stepper icon for Siege angle/power decrease controls.
+     */
+    fun drawMinusIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        GameUiPrimitives.drawRoundedRectFilled(
+            shapes,
+            cx - 9.0f * scale,
+            cy - 2.1f * scale,
+            18.0f * scale,
+            4.2f * scale,
+            2.0f * scale,
+            color,
+        )
+    }
+
+    /**
+     * Crisp plus stepper icon for Siege angle/power increase controls.
+     */
+    fun drawPlusIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        GameUiPrimitives.drawRoundedRectFilled(
+            shapes,
+            cx - 9.0f * scale,
+            cy - 2.1f * scale,
+            18.0f * scale,
+            4.2f * scale,
+            2.0f * scale,
+            color,
+        )
+        GameUiPrimitives.drawRoundedRectFilled(
+            shapes,
+            cx - 2.1f * scale,
+            cy - 9.0f * scale,
+            4.2f * scale,
+            18.0f * scale,
+            2.0f * scale,
+            color,
+        )
+    }
+
+    /**
+     * Flaming catapult projectile launch icon for Siege LOOSE! and Realm Inspect SIEGE KEEP.
+     */
+    fun drawCatapultFireIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Sweeping launch flame trails fanning back-left
+        shapes.triangle(
+            cx - 11.4f * scale, cy - 8.6f * scale,
+            cx + 1.0f * scale, cy + 5.8f * scale,
+            cx + 4.8f * scale, cy + 1.0f * scale,
+        )
+        shapes.triangle(
+            cx - 11.6f * scale, cy - 1.4f * scale,
+            cx - 0.6f * scale, cy + 7.2f * scale,
+            cx + 2.2f * scale, cy + 3.4f * scale,
+        )
+        shapes.triangle(
+            cx - 3.6f * scale, cy - 10.6f * scale,
+            cx + 2.6f * scale, cy + 1.8f * scale,
+            cx + 6.4f * scale, cy - 1.2f * scale,
+        )
+        // Main hurled siege boulder
+        shapes.circle(cx + 3.8f * scale, cy + 3.4f * scale, 6.2f * scale, 18)
+        // Crater highlight cutout for crisp silhouette
+        shapes.color = bgCutout
+        shapes.circle(cx + 5.4f * scale, cy + 5.0f * scale, 2.0f * scale, 10)
+    }
+
+    /**
+     * Arched castle exit gate with forward arrow for Raid Vault ESCAPE GATE.
+     */
+    fun drawEscapeGateIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Left arched stone doorway frame
+        shapes.circle(cx - 4.4f * scale, cy + 3.4f * scale, 6.6f * scale, 18)
+        shapes.rect(cx - 11.0f * scale, cy - 10.2f * scale, 13.2f * scale, 13.6f * scale)
+        // Inner doorway archway cutout
+        shapes.color = bgCutout
+        shapes.circle(cx - 4.4f * scale, cy + 3.4f * scale, 4.0f * scale, 16)
+        shapes.rect(cx - 8.4f * scale, cy - 10.4f * scale, 8.0f * scale, 13.8f * scale)
+        // Clear right wall slice for exit arrow
+        shapes.rect(cx - 1.6f * scale, cy - 4.6f * scale, 5.0f * scale, 9.2f * scale)
+        // Forward escape arrow exiting right
+        shapes.color = color
+        val thick = 3.0f * scale
+        drawThickLine(shapes, cx - 3.8f * scale, cy, cx + 8.6f * scale, cy, thick)
+        shapes.triangle(
+            cx + 4.8f * scale, cy + 6.0f * scale,
+            cx + 4.8f * scale, cy - 6.0f * scale,
+            cx + 11.4f * scale, cy,
+        )
+    }
+
+    /**
+     * Medieval swallow-tail war banner on spear pole for Realm MARCH HERE and Border Shire wager.
+     */
+    fun drawMarchBannerIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Upright spear pole + finial point
+        shapes.rect(cx - 9.2f * scale, cy - 10.6f * scale, 2.6f * scale, 20.0f * scale)
+        shapes.triangle(
+            cx - 10.0f * scale, cy + 8.6f * scale,
+            cx - 5.8f * scale, cy + 8.6f * scale,
+            cx - 7.9f * scale, cy + 12.2f * scale,
+        )
+        // Swallow-tail fluttering heraldic pennant (two quads meeting at inner notch)
+        drawQuad(
+            shapes,
+            cx - 6.6f * scale, cy + 8.4f * scale,
+            cx + 10.6f * scale, cy + 8.4f * scale,
+            cx + 5.2f * scale, cy + 3.2f * scale,
+            cx - 6.6f * scale, cy + 3.2f * scale,
+        )
+        drawQuad(
+            shapes,
+            cx - 6.6f * scale, cy + 3.2f * scale,
+            cx + 5.2f * scale, cy + 3.2f * scale,
+            cx + 10.6f * scale, cy - 2.0f * scale,
+            cx - 6.6f * scale, cy - 2.0f * scale,
+        )
+    }
+
+    /**
+     * Single diagonal footman spear icon for Muster +1 Foot.
+     */
+    fun drawSpearIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        drawThickLine(shapes, cx - 9.4f * scale, cy - 9.4f * scale, cx + 4.4f * scale, cy + 4.4f * scale, 2.5f * scale)
+        // Cross-lug below spearhead
+        drawThickLine(shapes, cx + 0.2f * scale, cy + 4.2f * scale, cx + 4.2f * scale, cy + 0.2f * scale, 2.4f * scale)
+        // Leaf-shaped diamond spearhead
+        drawQuad(
+            shapes,
+            cx + 2.6f * scale, cy + 2.6f * scale,
+            cx + 4.6f * scale, cy + 8.2f * scale,
+            cx + 11.0f * scale, cy + 11.0f * scale,
+            cx + 8.2f * scale, cy + 4.6f * scale,
+        )
+    }
+
+    /**
+     * Triple upright pike formation icon for Muster +5 Foot squad.
+     */
+    fun drawSquadSpearsIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        val shaftW = 2.2f * scale
+        // Left pike
+        shapes.rect(cx - 7.8f * scale - shaftW * 0.5f, cy - 10.2f * scale, shaftW, 14.0f * scale)
+        shapes.triangle(
+            cx - 10.8f * scale, cy + 3.2f * scale,
+            cx - 4.8f * scale, cy + 3.2f * scale,
+            cx - 7.8f * scale, cy + 9.4f * scale,
+        )
+        // Center tall pike
+        shapes.rect(cx - shaftW * 0.5f, cy - 10.2f * scale, shaftW, 16.0f * scale)
+        shapes.triangle(
+            cx - 3.2f * scale, cy + 5.2f * scale,
+            cx + 3.2f * scale, cy + 5.2f * scale,
+            cx, cy + 11.8f * scale,
+        )
+        // Right pike
+        shapes.rect(cx + 7.8f * scale - shaftW * 0.5f, cy - 10.2f * scale, shaftW, 14.0f * scale)
+        shapes.triangle(
+            cx + 4.8f * scale, cy + 3.2f * scale,
+            cx + 10.8f * scale, cy + 3.2f * scale,
+            cx + 7.8f * scale, cy + 9.4f * scale,
+        )
+    }
+
+    /**
+     * Medieval knight great-helm with T-visor for Muster +1 Knight.
+     */
+    fun drawKnightHelmIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Crest fin
+        shapes.triangle(
+            cx - 2.6f * scale, cy + 8.2f * scale,
+            cx + 2.6f * scale, cy + 8.2f * scale,
+            cx, cy + 12.2f * scale,
+        )
+        // Rounded dome + tapered face guard
+        shapes.circle(cx, cy + 2.4f * scale, 8.2f * scale, 20)
+        drawQuad(
+            shapes,
+            cx - 8.2f * scale, cy + 2.2f * scale,
+            cx + 8.2f * scale, cy + 2.2f * scale,
+            cx + 6.0f * scale, cy - 8.2f * scale,
+            cx - 6.0f * scale, cy - 8.2f * scale,
+        )
+        shapes.triangle(
+            cx - 6.0f * scale, cy - 8.0f * scale,
+            cx + 6.0f * scale, cy - 8.0f * scale,
+            cx, cy - 11.4f * scale,
+        )
+        // T-visor cutout
+        shapes.color = bgCutout
+        shapes.rect(cx - 5.8f * scale, cy + 0.6f * scale, 11.6f * scale, 2.6f * scale)
+        shapes.rect(cx - 1.4f * scale, cy - 7.8f * scale, 2.8f * scale, 9.2f * scale)
+    }
+
+    /**
+     * Side-profile siege catapult/onager for Muster +1 Catapult.
+     */
+    fun drawCatapultIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Heavy timber chassis + upright stanchion
+        GameUiPrimitives.drawRoundedRectFilled(shapes, cx - 10.6f * scale, cy - 7.2f * scale, 21.2f * scale, 3.4f * scale, 1.4f * scale, color)
+        shapes.rect(cx + 2.6f * scale, cy - 4.4f * scale, 3.0f * scale, 11.0f * scale)
+        // Two timber wheels
+        shapes.circle(cx - 6.4f * scale, cy - 8.4f * scale, 3.0f * scale, 12)
+        shapes.circle(cx + 6.4f * scale, cy - 8.4f * scale, 3.0f * scale, 12)
+        // Cocked throwing arm + boulder in sling cup
+        drawThickLine(shapes, cx + 3.4f * scale, cy - 4.4f * scale, cx - 7.4f * scale, cy + 6.8f * scale, 2.8f * scale)
+        shapes.circle(cx - 8.2f * scale, cy + 7.8f * scale, 3.2f * scale, 12)
+    }
+
+    /**
+     * Fortified stone keep battlement tower for Muster BUILD KEEP.
+     */
+    fun drawCastleKeepIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Main stone keep body
+        shapes.rect(cx - 8.8f * scale, cy - 10.4f * scale, 17.6f * scale, 16.0f * scale)
+        // 3 crenellations along roof
+        shapes.rect(cx - 9.8f * scale, cy + 5.2f * scale, 4.6f * scale, 5.4f * scale)
+        shapes.rect(cx - 2.3f * scale, cy + 5.2f * scale, 4.6f * scale, 5.4f * scale)
+        shapes.rect(cx + 5.2f * scale, cy + 5.2f * scale, 4.6f * scale, 5.4f * scale)
+        // Arched portcullis doorway cutout
+        shapes.color = bgCutout
+        shapes.rect(cx - 3.2f * scale, cy - 10.6f * scale, 6.4f * scale, 6.6f * scale)
+        shapes.circle(cx, cy - 4.0f * scale, 3.2f * scale, 14)
+        // Upper arrow slit cutout
+        shapes.rect(cx - 1.1f * scale, cy + 0.6f * scale, 2.2f * scale, 3.6f * scale)
+    }
+
+    /**
+     * Telescoping royal spyglass icon for Muster HIRE SCOUT.
+     */
+    fun drawSpyglassIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Eyepiece tube (narrow)
+        drawThickLine(shapes, cx - 9.8f * scale, cy - 9.8f * scale, cx - 4.2f * scale, cy - 4.2f * scale, 3.2f * scale)
+        // Mid telescoping tube
+        drawThickLine(shapes, cx - 4.0f * scale, cy - 4.0f * scale, cx + 1.8f * scale, cy + 1.8f * scale, 5.2f * scale)
+        // Wide objective barrel
+        drawThickLine(shapes, cx + 1.8f * scale, cy + 1.8f * scale, cx + 8.6f * scale, cy + 8.6f * scale, 7.6f * scale)
+        // Brass collar separator cutouts
+        shapes.color = bgCutout
+        drawThickLine(shapes, cx - 5.2f * scale, cy - 2.2f * scale, cx - 2.2f * scale, cy - 5.2f * scale, 1.4f * scale)
+        drawThickLine(shapes, cx - 0.6f * scale, cy + 3.6f * scale, cx + 3.6f * scale, cy - 0.6f * scale, 1.5f * scale)
+        // Objective lens gleam
+        shapes.circle(cx + 7.2f * scale, cy + 7.2f * scale, 1.6f * scale, 10)
+    }
+
+    /**
+     * Wax-sealed treaty medallion with hanging ribbons for Diplomacy TRUCE.
+     */
+    fun drawTruceSealIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Left & right hanging treaty ribbons
+        drawQuad(
+            shapes,
+            cx - 5.4f * scale, cy - 2.2f * scale,
+            cx - 0.6f * scale, cy - 2.2f * scale,
+            cx - 3.0f * scale, cy - 11.2f * scale,
+            cx - 7.8f * scale, cy - 10.2f * scale,
+        )
+        drawQuad(
+            shapes,
+            cx + 0.6f * scale, cy - 2.2f * scale,
+            cx + 5.4f * scale, cy - 2.2f * scale,
+            cx + 7.8f * scale, cy - 10.2f * scale,
+            cx + 3.0f * scale, cy - 11.2f * scale,
+        )
+        // Circular wax seal medallion
+        shapes.circle(cx, cy + 2.8f * scale, 8.2f * scale, 22)
+        shapes.color = bgCutout
+        shapes.circle(cx, cy + 2.8f * scale, 5.4f * scale, 18)
+        shapes.color = color
+        shapes.circle(cx, cy + 2.8f * scale, 3.2f * scale, 14)
+    }
+
+    /**
+     * Upright blade paired with sovereign coin for Diplomacy DEMAND TRIBUTE.
+     */
+    fun drawTributeIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Left upright sword
+        val sx = cx - 5.8f * scale
+        shapes.rect(sx - 1.5f * scale, cy - 4.0f * scale, 3.0f * scale, 12.2f * scale)
+        shapes.triangle(
+            sx - 1.8f * scale, cy + 8.0f * scale,
+            sx + 1.8f * scale, cy + 8.0f * scale,
+            sx, cy + 11.6f * scale,
+        )
+        shapes.rect(sx - 4.4f * scale, cy - 5.2f * scale, 8.8f * scale, 2.2f * scale)
+        shapes.rect(sx - 1.2f * scale, cy - 10.2f * scale, 2.4f * scale, 5.2f * scale)
+        // Right embossed tribute coin
+        val coinX = cx + 4.8f * scale
+        val coinY = cy - 1.0f * scale
+        shapes.circle(coinX, coinY, 6.4f * scale, 18)
+        shapes.color = bgCutout
+        shapes.circle(coinX, coinY, 4.0f * scale, 16)
+        shapes.color = color
+        shapes.circle(coinX, coinY, 2.0f * scale, 10)
+    }
+
+    /**
+     * Embossed royal sovereign coin for Diplomacy GIFT and Joust GOLD wager.
+     */
+    fun drawCoinIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        shapes.circle(cx, cy, 10.2f * scale, 24)
+        shapes.color = bgCutout
+        shapes.circle(cx, cy, 7.6f * scale, 20)
+        shapes.color = color
+        shapes.circle(cx, cy, 6.2f * scale, 18)
+        // Center heraldic diamond cutout
+        shapes.color = bgCutout
+        shapes.triangle(cx, cy + 3.6f * scale, cx + 2.8f * scale, cy, cx - 2.8f * scale, cy)
+        shapes.triangle(cx, cy - 3.6f * scale, cx + 2.8f * scale, cy, cx - 2.8f * scale, cy)
+    }
+
+    /**
+     * Medieval iron vault key for Briarwood VAULT GUIDE favor.
+     */
+    fun drawKeyIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Circular key bow on left
+        shapes.circle(cx - 5.4f * scale, cy, 5.6f * scale, 18)
+        shapes.color = bgCutout
+        shapes.circle(cx - 5.4f * scale, cy, 2.6f * scale, 12)
+        // Horizontal key shaft + bit teeth
+        shapes.color = color
+        GameUiPrimitives.drawRoundedRectFilled(shapes, cx - 0.8f * scale, cy - 1.6f * scale, 11.8f * scale, 3.2f * scale, 1.2f * scale, color)
+        shapes.rect(cx + 4.4f * scale, cy - 6.0f * scale, 2.4f * scale, 5.2f * scale)
+        shapes.rect(cx + 8.2f * scale, cy - 4.8f * scale, 2.4f * scale, 4.0f * scale)
+    }
+
+    /**
+     * Curved forest longbow with nocked arrow for Briarwood FOREST LEVIES favor (zero-alloc precomputed arc).
+     */
+    fun drawLongbowIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        val arcCx = cx - 4.2f * scale
+        val rInner = 8.4f * scale
+        val rOuter = 11.0f * scale
+        for (i in 0 until BOW_SEGMENTS) {
+            val c1 = BOW_COS[i]
+            val s1 = BOW_SIN[i]
+            val c2 = BOW_COS[i + 1]
+            val s2 = BOW_SIN[i + 1]
+            drawQuad(
+                shapes,
+                arcCx + c1 * rInner, cy + s1 * rInner,
+                arcCx + c1 * rOuter, cy + s1 * rOuter,
+                arcCx + c2 * rOuter, cy + s2 * rOuter,
+                arcCx + c2 * rInner, cy + s2 * rInner,
+            )
+        }
+        // Bowstring connecting upper and lower limb tips
+        val tipX = arcCx + BOW_COS[0] * ((rInner + rOuter) * 0.5f)
+        val tipYBottom = cy + BOW_SIN[0] * ((rInner + rOuter) * 0.5f)
+        val tipYTop = cy + BOW_SIN[BOW_SEGMENTS] * ((rInner + rOuter) * 0.5f)
+        drawThickLine(shapes, tipX, tipYBottom, tipX, tipYTop, 1.5f * scale)
+        // Nocked arrow piercing across bow
+        drawThickLine(shapes, cx - 9.8f * scale, cy, cx + 8.8f * scale, cy, 2.2f * scale)
+        shapes.triangle(
+            cx + 6.2f * scale, cy + 3.6f * scale,
+            cx + 6.2f * scale, cy - 3.6f * scale,
+            cx + 11.4f * scale, cy,
+        )
+    }
+
+    /**
+     * Heater shield with checkmark cutout for Settings Confirm Battles.
+     */
+    fun drawShieldCheckIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        GameUiPrimitives.drawRoundedRectFilled(
+            shapes,
+            cx - 9.2f * scale,
+            cy - 1.0f * scale,
+            18.4f * scale,
+            11.4f * scale,
+            2.2f * scale,
+            color,
+        )
+        shapes.triangle(
+            cx - 9.2f * scale, cy + 0.2f * scale,
+            cx + 9.2f * scale, cy + 0.2f * scale,
+            cx, cy - 11.6f * scale,
+        )
+        // Bold checkmark cutout inside shield
+        shapes.color = bgCutout
+        val thick = 2.6f * scale
+        drawThickLine(shapes, cx - 4.8f * scale, cy + 0.4f * scale, cx - 1.2f * scale, cy - 3.6f * scale, thick)
+        drawThickLine(shapes, cx - 1.4f * scale, cy - 3.6f * scale, cx + 5.2f * scale, cy + 4.4f * scale, thick)
+        shapes.circle(cx - 1.3f * scale, cy - 3.6f * scale, thick * 0.5f, 8)
+    }
+
+    /**
+     * Double forward chevron triangles for Settings Fast-Forward AI.
+     */
+    fun drawFastForwardIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        shapes.triangle(
+            cx - 9.8f * scale, cy + 7.6f * scale,
+            cx - 9.8f * scale, cy - 7.6f * scale,
+            cx + 0.8f * scale, cy,
+        )
+        shapes.triangle(
+            cx - 0.2f * scale, cy + 7.6f * scale,
+            cx - 0.2f * scale, cy - 7.6f * scale,
+            cx + 10.4f * scale, cy,
+        )
+    }
+
+    /**
+     * Stacked high/mid/low parry glyph for Settings Raid Tap-Assist.
+     */
+    fun drawTapAssistIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        drawUpChevronIcon(shapes, cx, cy + 6.2f * scale, color, scale = 0.85f * scale)
+        drawMidDashIcon(shapes, cx, cy, color, scale = 0.85f * scale)
+        drawDownChevronIcon(shapes, cx, cy - 6.2f * scale, color, scale = 0.85f * scale)
+    }
+
+    /**
+     * Universal half-filled contrast circle for Settings High-Contrast Map (zero-alloc precomputed semicircle).
+     */
+    fun drawContrastIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, bgCutout: Color, scale: Float = 1f) {
+        shapes.color = color
+        shapes.circle(cx, cy, 10.4f * scale, 24)
+        shapes.color = bgCutout
+        shapes.circle(cx, cy, 7.8f * scale, 22)
+        // Right semicircle filled using precomputed unit vectors
+        shapes.color = color
+        val r = 8.0f * scale
+        for (i in 0 until HALF_CIRCLE_SEGMENTS) {
+            shapes.triangle(
+                cx, cy,
+                cx + HALF_CIRCLE_COS[i] * r, cy + HALF_CIRCLE_SIN[i] * r,
+                cx + HALF_CIRCLE_COS[i + 1] * r, cy + HALF_CIRCLE_SIN[i + 1] * r,
+            )
         }
     }
 

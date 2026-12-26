@@ -153,7 +153,7 @@ object VignetteLayoutCalculator {
         val usableW = (maxX - minX).coerceAtLeast(800f)
         val btnH = MIN_TARGET
         val stepperW = MIN_TARGET
-        val innerGap = 6f
+        val innerGap = CrownUiControls.MIN_GAP
         val groupGap = 10f
 
         // 4 steppers + 4 inner gaps + 3 group gaps

@@ -362,6 +362,14 @@ class VignetteRenderers(
             GameUiPrimitives.drawCard(shapes, swipePadRect, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_PRIMARY, 16f)
         } else if (engine.stage == RaidStage.VAULT_LOOTING) {
             GameUiPrimitives.drawButton(shapes, escapeRect, GameUiPalette.ACCENT_SUCCESS, GameUiPalette.TEXT_PRIMARY)
+            CrownUiIcons.drawEscapeGateIcon(
+                shapes,
+                escapeRect.x + 28f,
+                escapeRect.y + escapeRect.h * 0.5f,
+                GameUiPalette.BG_CANVAS,
+                GameUiPalette.ACCENT_SUCCESS,
+                scale = 0.90f,
+            )
         }
         shapes.end()
 
@@ -390,11 +398,11 @@ class VignetteRenderers(
             GameUiPrimitives.drawCenteredText(
                 batch, font, layout,
                 "ESCAPE GATE",
-                escapeRect.x + escapeRect.w * 0.5f,
+                escapeRect.x + 48f + (escapeRect.w - 56f) * 0.5f,
                 escapeRect.y + escapeRect.h * 0.5f,
                 fontScaleFactor * UiTypography.CTA,
                 GameUiPalette.BG_CANVAS,
-                maxWidth = escapeRect.w - 16f,
+                maxWidth = escapeRect.w - 56f,
             )
             if (!engine.captiveNobleRescued) {
                 GameUiPrimitives.drawCenteredText(
@@ -536,18 +544,32 @@ class VignetteRenderers(
                 10f,
             )
         }
-        GameUiPrimitives.drawButton(shapes, angleMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
-        GameUiPrimitives.drawButton(shapes, anglePlus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
-        GameUiPrimitives.drawButton(shapes, powerMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
-        GameUiPrimitives.drawButton(shapes, powerPlus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.BORDER_SUBTLE, 10f)
+        GameUiPrimitives.drawButton(shapes, angleMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, 10f)
+        CrownUiIcons.drawMinusIcon(shapes, angleMinus.x + angleMinus.w * 0.5f, angleMinus.y + angleMinus.h * 0.5f, GameUiPalette.ACCENT_PRIMARY, scale = 1.12f)
+        GameUiPrimitives.drawButton(shapes, anglePlus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, 10f)
+        CrownUiIcons.drawPlusIcon(shapes, anglePlus.x + anglePlus.w * 0.5f, anglePlus.y + anglePlus.h * 0.5f, GameUiPalette.ACCENT_PRIMARY, scale = 1.12f)
+        GameUiPrimitives.drawButton(shapes, powerMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, 10f)
+        CrownUiIcons.drawMinusIcon(shapes, powerMinus.x + powerMinus.w * 0.5f, powerMinus.y + powerMinus.h * 0.5f, GameUiPalette.ACCENT_WARN, scale = 1.12f)
+        GameUiPrimitives.drawButton(shapes, powerPlus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, 10f)
+        CrownUiIcons.drawPlusIcon(shapes, powerPlus.x + powerPlus.w * 0.5f, powerPlus.y + powerPlus.h * 0.5f, GameUiPalette.ACCENT_WARN, scale = 1.12f)
 
         val canFire = engine.projectile?.active != true && engine.ammoRemaining > 0
+        val looseFill = if (canFire) GameUiPalette.ROYAL_GOLD else GameUiPalette.SURFACE_CARD
+        val looseContentColor = if (canFire) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY
         GameUiPrimitives.drawButton(
             shapes,
             looseRect,
-            if (canFire) GameUiPalette.ROYAL_GOLD else GameUiPalette.SURFACE_CARD,
+            looseFill,
             GameUiPalette.TEXT_PRIMARY,
             12f,
+        )
+        CrownUiIcons.drawCatapultFireIcon(
+            shapes,
+            looseRect.x + 26f,
+            looseRect.y + looseRect.h * 0.5f,
+            looseContentColor,
+            looseFill,
+            scale = 0.88f,
         )
         shapes.end()
 
@@ -597,30 +619,25 @@ class VignetteRenderers(
             )
         }
 
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "-1", angleMinus.x + angleMinus.w * 0.5f, angleMinus.y + angleMinus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "ANG ${engine.aimAngleDeg.toInt()}",
             (angleMinus.x + anglePlus.x + anglePlus.w) * 0.5f, angleMinus.y + angleMinus.h + 16f,
             fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             shadow = true,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+1", anglePlus.x + anglePlus.w * 0.5f, anglePlus.y + anglePlus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
-
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "-5", powerMinus.x + powerMinus.w * 0.5f, powerMinus.y + powerMinus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "PWR ${engine.aimPower.toInt()}",
             (powerMinus.x + powerPlus.x + powerPlus.w) * 0.5f, powerMinus.y + powerMinus.h + 16f,
             fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY,
             shadow = true,
         )
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "+5", powerPlus.x + powerPlus.w * 0.5f, powerPlus.y + powerPlus.h * 0.5f, fontScaleFactor * UiTypography.CTA)
 
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, "LOOSE!",
-            looseRect.x + looseRect.w * 0.5f, looseRect.y + looseRect.h * 0.5f,
+            looseRect.x + 44f + (looseRect.w - 52f) * 0.5f, looseRect.y + looseRect.h * 0.5f,
             fontScaleFactor * UiTypography.CTA,
-            if (canFire) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
-            maxWidth = looseRect.w - 16f,
+            looseContentColor,
+            maxWidth = looseRect.w - 52f,
         )
         batch.end()
     }

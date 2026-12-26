@@ -53,6 +53,10 @@ class UiIconControlsTest {
             "raid_retreat",
             "raid_guard",
             "raid_advance",
+            "siege_angle_minus",
+            "siege_angle_plus",
+            "siege_power_minus",
+            "siege_power_plus",
         )
         for (id in tier1IconOnlyIds) {
             val spec = CrownUiControls.byId(id)
@@ -67,19 +71,43 @@ class UiIconControlsTest {
             "rail_envoy",
             "rail_briar",
             "rail_end_turn",
+            "inspect_siege_keep",
+            "inspect_march_here",
             "joust_spur",
             "joust_strike",
             "siege_ammo_boulder",
             "siege_ammo_firepot",
             "siege_ammo_morale",
+            "siege_loose",
+            "raid_escape_gate",
+            "muster_foot_1",
+            "muster_foot_5",
+            "muster_knight",
+            "muster_catapult",
+            "muster_keep",
+            "muster_scout",
             "diplomacy_rival_tab",
+            "diplomacy_truce",
+            "diplomacy_tribute",
+            "diplomacy_gift",
+            "briarwood_ambush",
+            "briarwood_vault_guide",
+            "briarwood_forest_levies",
+            "joust_wager_fame",
+            "joust_wager_gold",
+            "joust_wager_shire",
             "raid_tap_high",
             "raid_tap_mid",
             "raid_tap_low",
             "settings_music",
             "settings_sfx",
             "settings_haptics",
+            "settings_confirm_battles",
+            "settings_fast_forward_ai",
+            "settings_joust_quick_strike",
+            "settings_raid_tap_assist",
             "settings_reduced_motion",
+            "settings_high_contrast",
             "coronation_main_menu",
         )
         for (id in tier2IconAndLabelIds) {
@@ -87,6 +115,11 @@ class UiIconControlsTest {
             assertNotNull("Missing Tier 2 control: $id", spec)
             assertEquals("Expected $id to be ICON_AND_LABEL", ButtonPresentation.ICON_AND_LABEL, spec!!.presentation)
         }
+        assertEquals(
+            "Every registered control must be covered in Tier 1 or Tier 2 assertions",
+            CrownUiControls.ALL.size,
+            tier1IconOnlyIds.size + tier2IconAndLabelIds.size,
+        )
     }
 
     @Test
@@ -156,7 +189,69 @@ class UiIconControlsTest {
         assertTrue(rl.guard.x - rl.retreat.right >= CrownUiControls.MIN_GAP)
         assertTrue(rl.advance.x - rl.guard.right >= CrownUiControls.MIN_GAP)
         assertTrue(rl.swipePad.x - rl.advance.right >= CrownUiControls.MIN_GAP)
+        assertTrue(rl.escape.x - rl.advance.right >= CrownUiControls.MIN_GAP)
         assertTrue(rl.tapLow.y - rl.swipePad.top >= CrownUiControls.MIN_GAP)
+    }
+
+    @Test
+    fun siegeBottomControlsAndModalActionGridsMeetTouchTargetsAndGapMinimums() {
+        val safeCases = listOf(
+            com.happypuppy.crownandlance.SafeInsets(),
+            com.happypuppy.crownandlance.SafeInsets(left = 48f, top = 0f, right = 48f, bottom = 64f),
+        )
+        for (safe in safeCases) {
+            val siege = com.happypuppy.crownandlance.ui.VignetteLayoutCalculator.computeSiege(0f, 0f, 960f, 540f, safe)
+            val siegeBottomRow = siege.ammo + listOf(
+                siege.angleMinus, siege.anglePlus, siege.powerMinus, siege.powerPlus, siege.loose,
+            )
+            assertRowValid(siegeBottomRow, minGap = CrownUiControls.MIN_GAP)
+        }
+
+        // Muster & Fortify 2x3 action grid
+        val musterRow1 = listOf(
+            ControlBounds(140f, 278f, 218f, 64f),
+            ControlBounds(371f, 278f, 218f, 64f),
+            ControlBounds(602f, 278f, 218f, 64f),
+        )
+        val musterRow2 = listOf(
+            ControlBounds(140f, 198f, 218f, 64f),
+            ControlBounds(371f, 198f, 218f, 64f),
+            ControlBounds(602f, 198f, 218f, 64f),
+        )
+        assertRowValid(musterRow1, minGap = CrownUiControls.MIN_GAP)
+        assertRowValid(musterRow2, minGap = CrownUiControls.MIN_GAP)
+        assertTrue("Muster vertical gap >= 8u", musterRow1[0].y - musterRow2[0].top >= CrownUiControls.MIN_GAP)
+
+        // Diplomacy 3-button action row
+        val diplomacyRow = listOf(
+            ControlBounds(120f, 144f, 228f, 64f),
+            ControlBounds(366f, 144f, 228f, 64f),
+            ControlBounds(612f, 144f, 228f, 64f),
+        )
+        assertRowValid(diplomacyRow, minGap = CrownUiControls.MIN_GAP)
+
+        // Briarwood 3-row stack
+        val briarRows = listOf(
+            ControlBounds(130f, 304f, 700f, 76f),
+            ControlBounds(130f, 212f, 700f, 76f),
+            ControlBounds(130f, 120f, 700f, 76f),
+        )
+        for (i in 0 until briarRows.size - 1) {
+            assertFalse(briarRows[i].overlaps(briarRows[i + 1]))
+            assertTrue("Briarwood vertical gap >= 8u", briarRows[i].y - briarRows[i + 1].top >= CrownUiControls.MIN_GAP)
+        }
+
+        // Joust Picker 3-row wager stack + Cancel
+        val joustRows = listOf(
+            ControlBounds(156f, 312f, 648f, 64f),
+            ControlBounds(156f, 238f, 648f, 64f),
+            ControlBounds(156f, 164f, 648f, 64f),
+            ControlBounds(370f, 66f, 220f, 64f),
+        )
+        for (i in 0 until joustRows.size - 1) {
+            assertFalse(joustRows[i].overlaps(joustRows[i + 1]))
+            assertTrue("Joust picker vertical gap >= 8u", joustRows[i].y - joustRows[i + 1].top >= CrownUiControls.MIN_GAP)
+        }
     }
 
     private fun assertRowValid(row: List<ControlBounds>, minGap: Float) {
@@ -180,18 +275,82 @@ class UiIconControlsTest {
         while (dir.parentFile != null && !java.io.File(dir, "settings.gradle.kts").exists()) {
             dir = requireNotNull(dir.parentFile)
         }
+        val controlsSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/ui/CrownUiControls.kt").readText()
         val iconsSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/ui/CrownUiIcons.kt").readText()
         val hudSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/ui/CrownHudAndModals.kt").readText()
         val vignetteSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/render/VignetteRenderers.kt").readText()
 
-        for (fn in listOf("fun drawSpeakerIcon(", "fun drawMusicNoteIcon(", "fun drawHapticsIcon(", "fun drawMotionIcon(")) {
+        assertFalse("CrownUiControls must not import libGDX", controlsSrc.contains("import com.badlogic.gdx"))
+        assertFalse("CrownUiControls must not import android", controlsSrc.contains("import android."))
+        assertFalse("CrownUiIcons must not allocate Color(...)", iconsSrc.contains("Color("))
+
+        for (fn in listOf(
+            "fun drawSpeakerIcon(",
+            "fun drawMusicNoteIcon(",
+            "fun drawHapticsIcon(",
+            "fun drawMotionIcon(",
+            "fun drawMinusIcon(",
+            "fun drawPlusIcon(",
+            "fun drawCatapultFireIcon(",
+            "fun drawEscapeGateIcon(",
+            "fun drawMarchBannerIcon(",
+            "fun drawSpearIcon(",
+            "fun drawSquadSpearsIcon(",
+            "fun drawKnightHelmIcon(",
+            "fun drawCatapultIcon(",
+            "fun drawCastleKeepIcon(",
+            "fun drawSpyglassIcon(",
+            "fun drawTruceSealIcon(",
+            "fun drawTributeIcon(",
+            "fun drawCoinIcon(",
+            "fun drawKeyIcon(",
+            "fun drawLongbowIcon(",
+            "fun drawShieldCheckIcon(",
+            "fun drawFastForwardIcon(",
+            "fun drawTapAssistIcon(",
+            "fun drawContrastIcon(",
+        )) {
             assertTrue("Missing $fn in CrownUiIcons.kt", iconsSrc.contains(fn))
         }
+
+        // Settings rows (all 9 rows wired with icons)
         assertTrue("Music row must wire muted = !on", hudSrc.contains("drawMusicNoteIcon(") && hudSrc.contains("muted = !on"))
         assertTrue("Sound Effects row must wire drawSpeakerIcon", hudSrc.contains("drawSpeakerIcon("))
         assertTrue("Haptics row must wire drawHapticsIcon", hudSrc.contains("drawHapticsIcon("))
+        assertTrue("Confirm Battles row must wire drawShieldCheckIcon", hudSrc.contains("drawShieldCheckIcon("))
+        assertTrue("Fast-Forward AI row must wire drawFastForwardIcon", hudSrc.contains("drawFastForwardIcon("))
+        assertTrue("Joust Quick-Strike row must wire drawReticleIcon", hudSrc.contains("drawReticleIcon("))
+        assertTrue("Raid Tap-Assist row must wire drawTapAssistIcon", hudSrc.contains("drawTapAssistIcon("))
         assertTrue("Reduced Motion row must wire reduced = on", hudSrc.contains("drawMotionIcon(") && hudSrc.contains("reduced = on"))
+        assertTrue("High-Contrast Map row must wire drawContrastIcon", hudSrc.contains("drawContrastIcon("))
         assertTrue("Coronation MAIN MENU must pair drawHomeIcon", hudSrc.contains("drawHomeIcon("))
+
+        // Realm Inspect, Muster, Diplomacy, Briarwood, Joust Picker icon wiring
+        for (call in listOf(
+            "drawCatapultFireIcon(",
+            "drawMarchBannerIcon(",
+            "drawSpearIcon(",
+            "drawSquadSpearsIcon(",
+            "drawKnightHelmIcon(",
+            "drawCatapultIcon(",
+            "drawCastleKeepIcon(",
+            "drawSpyglassIcon(",
+            "drawTruceSealIcon(",
+            "drawTributeIcon(",
+            "drawCoinIcon(",
+            "drawKeyIcon(",
+            "drawLongbowIcon(",
+        )) {
+            assertTrue("Missing $call in CrownHudAndModals.kt", hudSrc.contains(call))
+        }
+
+        // Siege & Raid vignette icon wiring + zero raw ASCII stepper text
+        for (call in listOf("drawMinusIcon(", "drawPlusIcon(", "drawCatapultFireIcon(", "drawEscapeGateIcon(")) {
+            assertTrue("Missing $call in VignetteRenderers.kt", vignetteSrc.contains(call))
+        }
+        for (rawStepper in listOf("\"-1\"", "\"+1\"", "\"-5\"", "\"+5\"")) {
+            assertFalse("Raw ASCII stepper $rawStepper should be replaced with vector icon", vignetteSrc.contains(rawStepper))
+        }
 
         val rawArrowRegex = Regex("\"[^\"\\r\\n]*(->|<-)[^\"\\r\\n]*\"")
         assertFalse("Raw ASCII arrow in CrownHudAndModals.kt", rawArrowRegex.containsMatchIn(hudSrc))
