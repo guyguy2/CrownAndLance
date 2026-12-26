@@ -13,8 +13,10 @@ import com.happypuppy.crownandlance.sim.JoustHitZone
 import com.happypuppy.crownandlance.sim.JoustSubPhase
 import com.happypuppy.crownandlance.sim.RaidEngine
 import com.happypuppy.crownandlance.sim.RaidStage
+import com.happypuppy.crownandlance.sim.RaidWalkKinematics
 import com.happypuppy.crownandlance.sim.SiegeAmmoType
 import com.happypuppy.crownandlance.sim.SiegeEngine
+import com.happypuppy.crownandlance.sim.WalkPose
 import com.happypuppy.crownandlance.ui.CrownUiIcons
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
@@ -40,6 +42,9 @@ class VignetteRenderers(
     private val siegeGroundColor = Color(0.06f, 0.09f, 0.14f, 0.78f)
     private val aimStubColor = Color(0.133f, 0.827f, 0.933f, 0.78f)
     private val ghostDotColor = Color(0.961f, 0.620f, 0.043f, 0.72f)
+    private val knightShadowColor = Color(0.03f, 0.04f, 0.07f, 0.52f)
+    private val heroWalkPose = WalkPose()
+    private val enemyWalkPose = WalkPose()
 
     // Pooled trail particles (zero per-frame allocation)
     private val trailX = FloatArray(MAX_TRAIL)
@@ -259,6 +264,7 @@ class VignetteRenderers(
         escapeRect: HitRect,
         chestRects: List<HitRect>,
         nobleRect: HitRect,
+        reducedMotion: Boolean = false,
     ) {
         batch.begin()
         drawCoverBackdrop(batch, sprites.bgRaidHall, leftX, bottomY, worldW, worldH, 0.86f)
@@ -272,9 +278,46 @@ class VignetteRenderers(
             val enemy = engine.currentEnemy
             val enemyWx = if (enemy != null) simToWorldX(enemy.x) else 650f
 
-            // Telegraph & Riposte halo
+            val heroRig = if (engine.isGuarding) sprites.raidHeroParryRig else sprites.raidHeroIdleRig
+            RaidWalkKinematics.computePose(
+                walkPhase = engine.heroWalkPhase,
+                walkBlend = engine.heroWalkBlend,
+                velocityX = engine.heroVelocityX,
+                facingSign = heroRig.facingSign,
+                neutralBackThighDeg = heroRig.neutralBackThighDeg,
+                neutralBackShinDeg = heroRig.neutralBackShinDeg,
+                neutralFrontThighDeg = heroRig.neutralFrontThighDeg,
+                neutralFrontShinDeg = heroRig.neutralFrontShinDeg,
+                reducedMotion = reducedMotion,
+                out = heroWalkPose,
+            )
+
+            val enemyRig = if (enemy?.isBaronChampion == true) sprites.raidBaronRig else sprites.raidGuardRig
+            if (enemy != null) {
+                RaidWalkKinematics.computePose(
+                    walkPhase = enemy.walkPhase,
+                    walkBlend = enemy.walkBlend,
+                    velocityX = enemy.velocityX,
+                    facingSign = enemyRig.facingSign,
+                    neutralBackThighDeg = enemyRig.neutralBackThighDeg,
+                    neutralBackShinDeg = enemyRig.neutralBackShinDeg,
+                    neutralFrontThighDeg = enemyRig.neutralFrontThighDeg,
+                    neutralFrontShinDeg = enemyRig.neutralFrontShinDeg,
+                    reducedMotion = reducedMotion,
+                    out = enemyWalkPose,
+                )
+            }
+
+            // Ground shadows, Telegraph & Riposte halo
             GameUiPrimitives.enableAlphaBlend()
             shapes.begin(ShapeRenderer.ShapeType.Filled)
+            shapes.color = knightShadowColor
+            val heroShadowHalfW = 36f * heroWalkPose.shadowScaleX
+            shapes.ellipse(heroWx - heroShadowHalfW, floorY - 5f, heroShadowHalfW * 2f, 11f, 20)
+            if (enemy != null) {
+                val enemyShadowHalfW = (if (enemy.isBaronChampion) 40f else 34f) * enemyWalkPose.shadowScaleX
+                shapes.ellipse(enemyWx - enemyShadowHalfW, floorY - 5f, enemyShadowHalfW * 2f, 11f, 20)
+            }
             if (engine.riposteWindowTimer > 0f) {
                 shapes.color = riposteHaloColor
                 shapes.circle(heroWx + 55f, floorY + 75f, 56f)
@@ -292,16 +335,14 @@ class VignetteRenderers(
             }
             shapes.end()
 
-            val heroTex = when {
-                engine.heroSlashTimer > 0f -> sprites.raidHeroSlash
-                engine.isGuarding -> sprites.raidHeroParry
-                else -> sprites.raidHeroIdle
-            }
             batch.begin()
-            batch.draw(heroTex, heroWx - 56f, floorY, 132f, 144f)
+            if (engine.heroSlashTimer > 0f) {
+                batch.draw(sprites.raidHeroSlash, heroWx - 64f, floorY + heroWalkPose.bodyBobY * 0.5f, 169f, 144f)
+            } else {
+                drawAnimatedKnight(batch, heroRig, heroWx, floorY, heroWalkPose)
+            }
             if (enemy != null) {
-                val eTex = if (enemy.isBaronChampion) sprites.raidBaronStance else sprites.raidGuardStance
-                batch.draw(eTex, enemyWx - 56f, floorY, 132f, 144f)
+                drawAnimatedKnight(batch, enemyRig, enemyWx, floorY, enemyWalkPose)
                 if (enemy.behavior == EnemyBehavior.TELEGRAPH) {
                     GameUiPrimitives.drawCenteredText(
                         batch, font, layout,
@@ -642,6 +683,86 @@ class VignetteRenderers(
         batch.end()
     }
 
+    private fun drawAnimatedKnight(
+        batch: SpriteBatch,
+        rig: KnightWalkRig,
+        centerX: Float,
+        floorY: Float,
+        pose: WalkPose,
+    ) {
+        val originX = centerX - rig.bodyCenterX
+        val bob = pose.bodyBobY
+
+        // 1. Back cape (behind legs)
+        if (rig.hasBackCape) {
+            batch.draw(
+                rig.backCape,
+                originX,
+                floorY + bob,
+                rig.bodyCenterX,
+                rig.pelvisYup,
+                rig.baseWidth,
+                rig.baseHeight,
+                1f,
+                1f,
+                pose.torsoLeanDeg,
+            )
+        }
+
+        // 2. Back leg (thigh + articulated shin/boot)
+        val backHipX = originX + rig.backHipX
+        val backHipY = floorY + rig.backHipYup + pose.backHipLiftY + bob
+        val backThighRad = pose.backThighDeg * DEG_TO_RAD
+        val backKneeX = backHipX + rig.backThighLen * sin(backThighRad)
+        val backKneeY = backHipY - rig.backThighLen * cos(backThighRad)
+        drawLimb(batch, rig.backThigh, backHipX, backHipY, pose.backThighDeg)
+        drawLimb(batch, rig.backShin, backKneeX, backKneeY, pose.backShinDeg)
+
+        // 3. Front leg (thigh + articulated shin/boot)
+        val frontHipX = originX + rig.frontHipX
+        val frontHipY = floorY + rig.frontHipYup + pose.frontHipLiftY + bob
+        val frontThighRad = pose.frontThighDeg * DEG_TO_RAD
+        val frontKneeX = frontHipX + rig.frontThighLen * sin(frontThighRad)
+        val frontKneeY = frontHipY - rig.frontThighLen * cos(frontThighRad)
+        drawLimb(batch, rig.frontThigh, frontHipX, frontHipY, pose.frontThighDeg)
+        drawLimb(batch, rig.frontShin, frontKneeX, frontKneeY, pose.frontShinDeg)
+
+        // 4. Foreground torso (overlaps hips and tabard/sword stay in front of legs)
+        batch.draw(
+            rig.torso,
+            originX,
+            floorY + bob,
+            rig.bodyCenterX,
+            rig.pelvisYup,
+            rig.baseWidth,
+            rig.baseHeight,
+            1f,
+            1f,
+            pose.torsoLeanDeg,
+        )
+    }
+
+    private fun drawLimb(
+        batch: SpriteBatch,
+        region: com.badlogic.gdx.graphics.g2d.TextureRegion,
+        pivotX: Float,
+        pivotY: Float,
+        rotationDeg: Float,
+    ) {
+        batch.draw(
+            region,
+            pivotX - KnightWalkRig.LIMB_ORIGIN_X,
+            pivotY - KnightWalkRig.LIMB_ORIGIN_Y,
+            KnightWalkRig.LIMB_ORIGIN_X,
+            KnightWalkRig.LIMB_ORIGIN_Y,
+            KnightWalkRig.LIMB_CELL_W.toFloat(),
+            KnightWalkRig.LIMB_CELL_H.toFloat(),
+            1f,
+            1f,
+            rotationDeg,
+        )
+    }
+
     private fun drawCardBox(
         shapes: ShapeRenderer,
         x: Float,
@@ -667,5 +788,6 @@ class VignetteRenderers(
 
     companion object {
         private const val MAX_TRAIL = 24
+        private const val DEG_TO_RAD = (Math.PI / 180.0).toFloat()
     }
 }

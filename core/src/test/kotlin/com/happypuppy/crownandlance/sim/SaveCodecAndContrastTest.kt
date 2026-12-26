@@ -249,6 +249,10 @@ class SaveCodecAndContrastTest {
             "RealmMapPixmapRenderer must build a managed PixmapTextureData texture",
             pixmapSrc.contains("PixmapTextureData(pm, null, false, false, true)"),
         )
+        assertFalse(
+            "RealmMapPixmapRenderer must not call draw(pm) on a managed Texture (throws GdxRuntimeException)",
+            pixmapSrc.contains(".draw(pm"),
+        )
         assertTrue("RealmMapPixmapRenderer must define invalidateTexture()", pixmapSrc.contains("fun invalidateTexture()"))
         assertFalse("RealmMapPixmapRenderer must not sort keys in computeSignature", pixmapSrc.contains(".sorted()"))
     }

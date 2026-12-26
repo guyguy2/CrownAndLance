@@ -2,7 +2,51 @@ package com.happypuppy.crownandlance.render
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.happypuppy.crownandlance.sim.HouseId
+
+/**
+ * Pre-sliced articulated sprite rig for Raid corridor duel knights.
+ * All [TextureRegion]s reference a single packed `*_rig.png` texture so rendering a full
+ * animated knight incurs only one texture bind and zero per-frame allocations.
+ */
+class KnightWalkRig(
+    tex: Texture,
+    val baseWidth: Float,
+    val baseHeight: Float,
+    val facingSign: Float,
+    val bodyCenterX: Float,
+    val pelvisYup: Float,
+    val backHipX: Float,
+    val backHipYup: Float,
+    val backThighLen: Float,
+    val neutralBackThighDeg: Float,
+    val neutralBackShinDeg: Float,
+    val frontHipX: Float,
+    val frontHipYup: Float,
+    val frontThighLen: Float,
+    val neutralFrontThighDeg: Float,
+    val neutralFrontShinDeg: Float,
+    val hasBackCape: Boolean,
+) {
+    private val wInt: Int = baseWidth.toInt()
+    private val hInt: Int = baseHeight.toInt()
+    private val limbX0: Int = wInt * 2
+
+    val torso: TextureRegion = TextureRegion(tex, 0, 0, wInt, hInt)
+    val backCape: TextureRegion = TextureRegion(tex, wInt, 0, wInt, hInt)
+    val backThigh: TextureRegion = TextureRegion(tex, limbX0, 0, LIMB_CELL_W, LIMB_CELL_H)
+    val backShin: TextureRegion = TextureRegion(tex, limbX0 + LIMB_CELL_W, 0, LIMB_CELL_W, LIMB_CELL_H)
+    val frontThigh: TextureRegion = TextureRegion(tex, limbX0, LIMB_CELL_H, LIMB_CELL_W, LIMB_CELL_H)
+    val frontShin: TextureRegion = TextureRegion(tex, limbX0 + LIMB_CELL_W, LIMB_CELL_H, LIMB_CELL_W, LIMB_CELL_H)
+
+    companion object {
+        const val LIMB_CELL_W = 48
+        const val LIMB_CELL_H = 64
+        const val LIMB_ORIGIN_X = 24f
+        const val LIMB_ORIGIN_Y = 50f // 64 - 14px top pivot
+    }
+}
 
 /**
  * Centralized asset loader & disposer for all 5 widescreen backdrops, 32 alpha-cut 16-bit sprites,
@@ -34,6 +78,82 @@ class CrownSprites {
     val raidHeroParry: Texture = load("sprites/raid_hero_parry.png")
     val raidGuardStance: Texture = load("sprites/raid_guard_stance.png")
     val raidBaronStance: Texture = load("sprites/raid_baron_stance.png")
+    val raidHeroIdleRig: KnightWalkRig = KnightWalkRig(
+        tex = load("sprites/raid_hero_idle_rig.png"),
+        baseWidth = 113f,
+        baseHeight = 144f,
+        facingSign = 1f,
+        bodyCenterX = 42f,
+        pelvisYup = 52f,
+        backHipX = 28f,
+        backHipYup = 48f,
+        backThighLen = 22.2f,
+        neutralBackThighDeg = -35.8f,
+        neutralBackShinDeg = -18.4f,
+        frontHipX = 53f,
+        frontHipYup = 48f,
+        frontThighLen = 18.7f,
+        neutralFrontThighDeg = 15.5f,
+        neutralFrontShinDeg = 11.3f,
+        hasBackCape = false,
+    )
+    val raidHeroParryRig: KnightWalkRig = KnightWalkRig(
+        tex = load("sprites/raid_hero_parry_rig.png"),
+        baseWidth = 67f,
+        baseHeight = 144f,
+        facingSign = 1f,
+        bodyCenterX = 36f,
+        pelvisYup = 46f,
+        backHipX = 22f,
+        backHipYup = 42f,
+        backThighLen = 15.7f,
+        neutralBackThighDeg = -26.6f,
+        neutralBackShinDeg = -11.3f,
+        frontHipX = 48f,
+        frontHipYup = 43f,
+        frontThighLen = 15.8f,
+        neutralFrontThighDeg = 18.4f,
+        neutralFrontShinDeg = 7.4f,
+        hasBackCape = true,
+    )
+    val raidGuardRig: KnightWalkRig = KnightWalkRig(
+        tex = load("sprites/raid_guard_rig.png"),
+        baseWidth = 91f,
+        baseHeight = 144f,
+        facingSign = -1f,
+        bodyCenterX = 50f,
+        pelvisYup = 46f,
+        backHipX = 67f,
+        backHipYup = 42f,
+        backThighLen = 15.7f,
+        neutralBackThighDeg = 26.6f,
+        neutralBackShinDeg = 11.3f,
+        frontHipX = 29f,
+        frontHipYup = 41f,
+        frontThighLen = 13.2f,
+        neutralFrontThighDeg = -8.7f,
+        neutralFrontShinDeg = -7.8f,
+        hasBackCape = false,
+    )
+    val raidBaronRig: KnightWalkRig = KnightWalkRig(
+        tex = load("sprites/raid_baron_rig.png"),
+        baseWidth = 133f,
+        baseHeight = 144f,
+        facingSign = -1f,
+        bodyCenterX = 72f,
+        pelvisYup = 50f,
+        backHipX = 86f,
+        backHipYup = 46f,
+        backThighLen = 17.0f,
+        neutralBackThighDeg = 28.1f,
+        neutralBackShinDeg = 17.8f,
+        frontHipX = 53f,
+        frontHipYup = 47f,
+        frontThighLen = 16.2f,
+        neutralFrontThighDeg = -21.8f,
+        neutralFrontShinDeg = -7.1f,
+        hasBackCape = true,
+    )
     val raidChestClosed: Texture = load("sprites/raid_chest_closed.png")
     val raidChestOpen: Texture = load("sprites/raid_chest_open.png")
     val raidCaptiveNoble: Texture = load("sprites/raid_captive_noble.png")

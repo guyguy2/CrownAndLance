@@ -34,6 +34,9 @@ data class RaidEnemy(
     var telegraphHeight: DuelHeight = DuelHeight.MID,
     var stateTimer: Float = 0.6f,
     val isBaronChampion: Boolean = false,
+    var velocityX: Float = 0f,
+    var walkPhase: Float = 0f,
+    var walkBlend: Float = 0f,
 )
 
 data class VaultChest(
@@ -60,6 +63,12 @@ class RaidEngine(
         private set
 
     var heroX: Float = 130f
+        private set
+    var heroVelocityX: Float = 0f
+        private set
+    var heroWalkPhase: Float = 0f
+        private set
+    var heroWalkBlend: Float = 0f
         private set
     var heroHp: Int = 100
         private set
@@ -154,12 +163,21 @@ class RaidEngine(
         val dist = if (enemy != null) abs(enemy.x - heroX) else 999f
 
         // Hero movement & stamina regeneration
+        val prevHeroX = heroX
         val speed = if (isGuarding) 85f else 155f
         if (moveInput != 0) {
             heroX = (heroX + moveInput * speed * dt).coerceIn(48f, CORRIDOR_WIDTH - 48f)
             if (enemy != null && heroX > enemy.x - 46f && stage == RaidStage.CORRIDOR_DUEL) {
                 heroX = enemy.x - 46f
             }
+        }
+        val heroDx = heroX - prevHeroX
+        heroVelocityX = if (dt > 0f) heroDx / dt else 0f
+        if (abs(heroDx) > 0.001f) {
+            heroWalkPhase = RaidWalkKinematics.advancePhase(heroWalkPhase, heroDx)
+            heroWalkBlend = RaidWalkKinematics.approachBlend(heroWalkBlend, target = 1f, dt = dt)
+        } else {
+            heroWalkBlend = RaidWalkKinematics.approachBlend(heroWalkBlend, target = 0f, dt = dt)
         }
         val regenRate = if (dist > 95f) 26f else 11f
         if (!isGuarding) {
@@ -174,6 +192,7 @@ class RaidEngine(
     }
 
     private fun tickEnemy(enemy: RaidEnemy, dt: Float) {
+        val prevEnemyX = enemy.x
         enemy.stateTimer -= dt
         val dist = enemy.x - heroX
 
@@ -212,6 +231,15 @@ class RaidEngine(
                     enemy.stateTimer = 0.35f
                 }
             }
+        }
+
+        val enemyDx = enemy.x - prevEnemyX
+        enemy.velocityX = if (dt > 0f) enemyDx / dt else 0f
+        if (abs(enemyDx) > 0.001f) {
+            enemy.walkPhase = RaidWalkKinematics.advancePhase(enemy.walkPhase, enemyDx)
+            enemy.walkBlend = RaidWalkKinematics.approachBlend(enemy.walkBlend, target = 1f, dt = dt)
+        } else {
+            enemy.walkBlend = RaidWalkKinematics.approachBlend(enemy.walkBlend, target = 0f, dt = dt)
         }
     }
 

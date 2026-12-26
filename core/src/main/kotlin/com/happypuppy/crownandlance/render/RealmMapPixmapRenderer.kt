@@ -92,13 +92,14 @@ class RealmMapPixmapRenderer {
         // 4. Connections (land roads, stone bridges, winter ice)
         drawEdges(pm, topo, state.season)
 
+        val data = PixmapTextureData(pm, null, false, false, true)
         val tex = texture
         if (tex == null) {
-            texture = Texture(PixmapTextureData(pm, null, false, false, true)).apply {
+            texture = Texture(data).apply {
                 setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
             }
         } else {
-            tex.draw(pm, 0, 0)
+            tex.load(data)
         }
     }
 

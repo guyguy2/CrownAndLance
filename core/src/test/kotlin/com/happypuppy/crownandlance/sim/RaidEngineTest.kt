@@ -111,4 +111,129 @@ class RaidEngineTest {
         assertEquals(base.houses.getValue(HouseId.ASHFORD).fame + 2, after.houses.getValue(HouseId.ASHFORD).fame)
         assertEquals(1, after.houses.getValue(HouseId.ASHFORD).favor)
     }
+
+    @Test
+    fun heroWalkingRightAndLeftAdvancesWalkPhaseInMatchingDirectionsAndStopsCleanly() {
+        val engine = RaidEngine(HouseId.ASHFORD, HouseId.DREADSTONE, false, 40, Season.SUMMER, false, false)
+        assertEquals(0f, engine.heroWalkBlend, 0.001f)
+        assertEquals(0f, engine.heroVelocityX, 0.001f)
+
+        // Walk right (advance)
+        engine.moveInput = 1
+        repeat(15) { engine.step(1f / 60f) }
+        val phaseAfterRight = engine.heroWalkPhase
+        assertTrue("Hero walking right should report positive velocity", engine.heroVelocityX > 100f)
+        assertTrue("Hero walking right should advance walkPhase", phaseAfterRight > 0.5f)
+        assertTrue("Hero walking right should ramp walkBlend up", engine.heroWalkBlend > 0.8f)
+
+        // Walk left (retreat)
+        engine.moveInput = -1
+        repeat(15) { engine.step(1f / 60f) }
+        assertTrue("Hero walking left should report negative velocity", engine.heroVelocityX < -100f)
+        assertTrue("Hero walking left should keep walkBlend active", engine.heroWalkBlend > 0.8f)
+        // Equal right + left distance returns phase close to starting 0
+        val wrappedDiff = kotlin.math.min(engine.heroWalkPhase, (2.0 * kotlin.math.PI).toFloat() - engine.heroWalkPhase)
+        assertTrue("Walking equal distance left should reverse walkPhase back near 0 (got ${engine.heroWalkPhase})", wrappedDiff < 0.25f)
+
+        // Stop walking -> blend settles back to 0
+        engine.moveInput = 0
+        repeat(25) { engine.step(1f / 60f) }
+        assertEquals(0f, engine.heroVelocityX, 0.001f)
+        assertEquals(0f, engine.heroWalkBlend, 0.01f)
+    }
+
+    @Test
+    fun heroPressedAgainstLeftWallDoesNotWalkInPlace() {
+        val engine = RaidEngine(HouseId.ASHFORD, HouseId.DREADSTONE, false, 40, Season.SUMMER, false, false)
+        engine.moveInput = -1
+        // Walk all the way to left wall (48f) and keep holding left
+        repeat(90) { engine.step(1f / 60f) }
+        assertEquals(48f, engine.heroX, 0.01f)
+        assertEquals(0f, engine.heroVelocityX, 0.01f)
+        assertEquals(0f, engine.heroWalkBlend, 0.02f)
+    }
+
+    @Test
+    fun enemyStalkingAnimatesLegsAndSettlesWhenInMeleeRange() {
+        val engine = RaidEngine(HouseId.ASHFORD, HouseId.DREADSTONE, true, 40, Season.SUMMER, false, false)
+        val guard = engine.currentEnemy!!
+        // Step a few ticks while Guard Captain stalks left toward hero
+        repeat(20) { engine.step(1f / 60f) }
+        assertTrue("Stalking enemy should have negative velocityX", guard.velocityX < -80f)
+        assertTrue("Stalking enemy should have active walkBlend", guard.walkBlend > 0.8f)
+
+        // Step until Guard Captain reaches melee range and stops moving
+        repeat(160) { engine.step(1f / 60f) }
+        assertEquals(0f, guard.velocityX, 0.01f)
+        assertTrue("Stopped enemy should blend back toward stance", guard.walkBlend < 0.2f)
+    }
+
+    @Test
+    fun walkKinematicsProducesAlternatingStridesAndMirrorsKneeBendByFacing() {
+        val pose = WalkPose()
+
+        // Neutral pose when walkBlend == 0
+        RaidWalkKinematics.computePose(
+            walkPhase = 1.2f,
+            walkBlend = 0f,
+            velocityX = 0f,
+            facingSign = 1f,
+            neutralBackThighDeg = -20f,
+            neutralBackShinDeg = -18f,
+            neutralFrontThighDeg = 18f,
+            neutralFrontShinDeg = 8f,
+            out = pose,
+        )
+        assertEquals(-20f, pose.backThighDeg, 0.001f)
+        assertEquals(18f, pose.frontThighDeg, 0.001f)
+        assertEquals(0f, pose.bodyBobY, 0.001f)
+
+        // Mid-stride passing (phase = 0): back leg lifts with knee bent backward relative to facing
+        RaidWalkKinematics.computePose(
+            walkPhase = 0f,
+            walkBlend = 1f,
+            velocityX = 155f,
+            facingSign = 1f,
+            neutralBackThighDeg = -20f,
+            neutralBackShinDeg = -18f,
+            neutralFrontThighDeg = 18f,
+            neutralFrontShinDeg = 8f,
+            out = pose,
+        )
+        assertTrue("Right-facing swinging knee bends negative (back-left)", pose.backShinDeg < -30f)
+        assertTrue("Swinging leg lifts hip slightly", pose.backHipLiftY > 4f)
+        assertEquals(0f, pose.frontHipLiftY, 0.001f)
+        assertTrue("Passing pose raises body bob", pose.bodyBobY > 3f)
+        assertTrue("Walking right leans torso slightly right (negative deg)", pose.torsoLeanDeg < -2f)
+
+        // Left-facing enemy mirrors knee bend direction (positive = back-right)
+        RaidWalkKinematics.computePose(
+            walkPhase = 0f,
+            walkBlend = 1f,
+            velocityX = -115f,
+            facingSign = -1f,
+            neutralBackThighDeg = 18f,
+            neutralBackShinDeg = 16f,
+            neutralFrontThighDeg = -18f,
+            neutralFrontShinDeg = -8f,
+            out = pose,
+        )
+        assertTrue("Left-facing swinging knee bends positive (back-right)", pose.backShinDeg > 30f)
+        assertTrue("Walking left leans torso slightly left (positive deg)", pose.torsoLeanDeg > 2f)
+
+        // Wide contact stride (phase = PI/2): legs swing opposite directions
+        RaidWalkKinematics.computePose(
+            walkPhase = (kotlin.math.PI / 2.0).toFloat(),
+            walkBlend = 1f,
+            velocityX = 155f,
+            facingSign = 1f,
+            neutralBackThighDeg = -20f,
+            neutralBackShinDeg = -18f,
+            neutralFrontThighDeg = 18f,
+            neutralFrontShinDeg = 8f,
+            out = pose,
+        )
+        assertTrue("Back leg swings forward at PI/2", pose.backThighDeg > 20f)
+        assertTrue("Front leg swings opposite at PI/2", pose.frontThighDeg < -20f)
+    }
 }

@@ -486,7 +486,7 @@ class CrownAndLanceGdxGame(
                 vignetteRenderers.renderJoust(batch, shapes, font, je, leftX, bottomY, worldW, worldH, joustSpurRect, joustStrikeRect, joustAimBox)
             }
             GamePhase.VIGNETTE_RAID -> raidEngine?.let { re ->
-                vignetteRenderers.renderRaid(batch, shapes, font, re, leftX, bottomY, worldW, worldH, raidRetreatRect, raidGuardRect, raidAdvanceRect, raidSwipePadRect, raidEscapeRect, raidChestRects, raidNobleRect)
+                vignetteRenderers.renderRaid(batch, shapes, font, re, leftX, bottomY, worldW, worldH, raidRetreatRect, raidGuardRect, raidAdvanceRect, raidSwipePadRect, raidEscapeRect, raidChestRects, raidNobleRect, audio.reducedMotion)
             }
             GamePhase.VIGNETTE_SIEGE -> siegeEngine?.let { se ->
                 vignetteRenderers.renderSiege(batch, shapes, font, se, sceneDt, leftX, bottomY, worldW, worldH, siegeLooseRect, siegeAngleMinus, siegeAnglePlus, siegePowerMinus, siegePowerPlus, siegeAmmoRects)

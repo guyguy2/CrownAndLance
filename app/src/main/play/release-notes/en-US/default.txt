@@ -1,5 +1,4 @@
-What's new in Crown & Lance 1.0.1:
-- Much larger, sharper text across all menus, buttons, Settings, modals, and HUD readouts
-- High-contrast dark pills behind map shire names and garrison counts for easy reading
-- Crisp high-resolution 64px UI font with cleaner alignment and drop shadows across Grand Joust, Castle Raid, and Fortress Siege
-- Improved spacing and layout balance across phone and tablet screens
+What's new in Crown & Lance 1.0.8:
+- Added animated walking leg strides for knights in Castle Raid sword duels when advancing right, retreating left, guarding, or stalking
+- Animated knee lift, stride rhythm, torso bob, and ground shadows for the hero knight, Guard Captain, and Baron Champion
+- Fixed a crash when ending a turn and rebuilding the managed Realm Map texture on season or territory changes
