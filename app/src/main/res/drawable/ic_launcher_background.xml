@@ -9,12 +9,12 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:centerX="54"
-                android:centerY="50"
-                android:gradientRadius="68"
+                android:centerY="52"
+                android:gradientRadius="76"
                 android:type="radial">
-                <item android:color="#FF202B4F" android:offset="0.0" />
-                <item android:color="#FF131A33" android:offset="0.58" />
-                <item android:color="#FF0A0F20" android:offset="1.0" />
+                <item android:color="#FF2C3D6E" android:offset="0.0" />
+                <item android:color="#FF1C2648" android:offset="0.56" />
+                <item android:color="#FF11172D" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
