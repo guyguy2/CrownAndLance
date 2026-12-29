@@ -211,11 +211,11 @@ class GameFlowAndLayoutTest {
             )
             assertControlsValid("Siege($safe)", siegeControls, leftX, bottomY, worldW, worldH, safe)
 
-            // Ballista Attack
+            // Ballista Defense
             val ballista = VignetteLayoutCalculator.computeBallista(leftX, bottomY, worldW, worldH, safe)
             assertControlsValid(
                 "Ballista($safe)",
-                listOf(ballista.aimDown, ballista.aimUp, ballista.pierceToggle, ballista.fireBtn, ballista.pause),
+                listOf(ballista.aimDown, ballista.aimUp, ballista.heavyBolt, ballista.pierceToggle, ballista.fireBtn, ballista.pause),
                 leftX, bottomY, worldW, worldH, safe,
             )
 

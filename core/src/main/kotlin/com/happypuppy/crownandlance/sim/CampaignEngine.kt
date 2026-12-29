@@ -821,7 +821,7 @@ object CampaignEngine {
                 garrison = fromShire.garrison.copy(footmen = (fromShire.garrison.footmen - lostFoot).coerceAtLeast(1)),
             )
             val topo = RealmMapCatalog.topology(state.scale)
-            val msg = "${attackerHouse.displayName}'s ballista assault on ${topo.node(toShireId).name} was repulsed."
+            val msg = "${attackerHouse.displayName}'s rampart defense at ${topo.node(toShireId).name} was overrun."
             val updated = state.copy(
                 shires = shires,
                 actionTakenThisTurn = true,

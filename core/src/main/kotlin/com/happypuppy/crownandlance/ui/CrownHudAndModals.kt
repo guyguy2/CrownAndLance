@@ -744,7 +744,7 @@ class CrownHudAndModals(
             if (inspectMarchOrigin != null && attackMinigame != null) {
                 val label = when (attackMinigame) {
                     MinigameKind.SIEGE -> "SIEGE KEEP"
-                    MinigameKind.BALLISTA -> "BALLISTA ATTACK"
+                    MinigameKind.BALLISTA -> "BALLISTA DEFENSE"
                     else -> "FIELD BATTLE"
                 }
                 GameUiPrimitives.drawCenteredText(
@@ -839,23 +839,11 @@ class CrownHudAndModals(
             addBtn(shapes, hBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_WARN, HudAction.RaidTapParryHigh, 10f)
             addBtn(shapes, mBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, HudAction.RaidTapParryMid, 10f)
             addBtn(shapes, lBtn, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_SUCCESS, HudAction.RaidTapParryLow, 10f)
-            CrownUiIcons.drawUpChevronIcon(shapes, hBtn.x + 18f, hBtn.centerY, GameUiPalette.ACCENT_WARN, scale = 0.92f)
-            CrownUiIcons.drawMidDashIcon(shapes, mBtn.x + 18f, mBtn.centerY, GameUiPalette.ACCENT_PRIMARY, scale = 0.92f)
-            CrownUiIcons.drawDownChevronIcon(shapes, lBtn.x + 18f, lBtn.centerY, GameUiPalette.ACCENT_SUCCESS, scale = 0.92f)
+            CrownUiIcons.drawUpChevronIcon(shapes, hBtn.centerX, hBtn.centerY, GameUiPalette.ACCENT_WARN, scale = 1.25f)
+            CrownUiIcons.drawMidDashIcon(shapes, mBtn.centerX, mBtn.centerY, GameUiPalette.ACCENT_PRIMARY, scale = 1.25f)
+            CrownUiIcons.drawDownChevronIcon(shapes, lBtn.centerX, lBtn.centerY, GameUiPalette.ACCENT_SUCCESS, scale = 1.25f)
         }
         shapes.end()
-
-        if (phase == GamePhase.VIGNETTE_RAID && settings.raidTapAssist) {
-            val hBtn = rl.tapHigh
-            val mBtn = rl.tapMid
-            val lBtn = rl.tapLow
-            batch.begin()
-            val labelX = hBtn.x + 56f
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "HIGH", labelX, hBtn.centerY, fontScaleFactor * UiTypography.BODY, maxWidth = 48f)
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "MID", labelX, mBtn.centerY, fontScaleFactor * UiTypography.BODY, maxWidth = 48f)
-            GameUiPrimitives.drawCenteredText(batch, font, layout, "LOW", labelX, lBtn.centerY, fontScaleFactor * UiTypography.BODY, maxWidth = 48f)
-            batch.end()
-        }
     }
 
     private fun renderMusterModal(

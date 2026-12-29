@@ -1,5 +1,3 @@
-What's new in Crown & Lance 1.1.0:
-- Redesigned Realm Map into a unified 16-bit island with clear territories, solid roads, visible garrison counts, and a compact action bar
-- Added Ballista Attack: aim heavy bolts and piercing shots against advancing Shield Vanguards, Battering Rams, and Archer Towers
-- Added Field Battle (order counters + Rally Horn) and Royal Archery (3 ranges + moving target)
-- Added Quick Play Minigames Hub on Title for all 6 minigames
+What's new in Crown & Lance 1.1.1:
+- Replaced text-heavy combat and ammunition buttons across all 6 action minigames with custom 16-bit graphical icons (fire triggers, catapult boulders/fire pots/brimstone, heavy & piercing ballista bolts, field battle orders, rally horn, longbow draw, lance strike, and castle escape gate)
+- Clarified Ballista Defense naming and rampart defense cues alongside classic wall-breaching Fortress Siege catapult assaults

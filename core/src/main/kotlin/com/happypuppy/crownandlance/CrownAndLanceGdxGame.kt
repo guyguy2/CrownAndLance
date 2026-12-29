@@ -215,8 +215,9 @@ class CrownAndLanceGdxGame(
 
     private val ballistaAimDownRect = HitRect(12f, 8f, 64f, 64f)
     private val ballistaAimUpRect = HitRect(84f, 8f, 64f, 64f)
-    private val ballistaPierceRect = HitRect(160f, 8f, 196f, 64f)
-    private val ballistaFireRect = HitRect(764f, 8f, 184f, 64f)
+    private val ballistaHeavyRect = HitRect(160f, 8f, 80f, 64f)
+    private val ballistaPierceRect = HitRect(248f, 8f, 84f, 64f)
+    private val ballistaFireRect = HitRect(832f, 8f, 116f, 64f)
 
     private val battleOrderRects = listOf(
         HitRect(88f, 8f, 140f, 64f),
@@ -384,7 +385,7 @@ class CrownAndLanceGdxGame(
                     GamePhase.VIGNETTE_BALLISTA -> ballistaEngine?.let { be ->
                         inputController.onBallistaTouchDown(
                             pointer, wx, wy, be,
-                            ballistaAimDownRect, ballistaAimUpRect, ballistaPierceRect, ballistaFireRect,
+                            ballistaAimDownRect, ballistaAimUpRect, ballistaHeavyRect, ballistaPierceRect, ballistaFireRect,
                             onFire = {
                                 if (be.fire()) {
                                     audio.playSfx("ballista_loose")
@@ -603,7 +604,7 @@ class CrownAndLanceGdxGame(
                 vignetteRenderers.renderSiege(batch, shapes, font, se, sceneDt, leftX, bottomY, worldW, worldH, siegeLooseRect, siegeAngleMinus, siegeAnglePlus, siegePowerMinus, siegePowerPlus, siegeAmmoRects)
             }
             GamePhase.VIGNETTE_BALLISTA -> ballistaEngine?.let { be ->
-                vignetteRenderers.renderBallista(batch, shapes, font, be, leftX, bottomY, worldW, worldH, ballistaAimDownRect, ballistaAimUpRect, ballistaPierceRect, ballistaFireRect)
+                vignetteRenderers.renderBallista(batch, shapes, font, be, leftX, bottomY, worldW, worldH, ballistaAimDownRect, ballistaAimUpRect, ballistaHeavyRect, ballistaPierceRect, ballistaFireRect)
             }
             GamePhase.VIGNETTE_BATTLE -> fieldBattleEngine?.let { fbe ->
                 vignetteRenderers.renderFieldBattle(batch, shapes, font, fbe, leftX, bottomY, worldW, worldH, battleOrderRects, battleRallyRect, battleRetreatRect)
@@ -893,7 +894,7 @@ class CrownAndLanceGdxGame(
         if (won) audio.playSfx("victory_fanfare") else audio.playSfx("alarm_bell")
         if (quickPlayMode) {
             vignetteResult = VignetteResultBanner(
-                title = if (won) "BALLISTA VICTORY!" else "RAMPART BREACHED!",
+                title = if (won) "RAMPART HELD!" else "RAMPART BREACHED!",
                 subtitle = "Score ${be.score}  |  Accuracy ${be.accuracyPercent}%  |  Gate ${be.gateHp}%",
                 accentSuccess = won,
             )
@@ -912,7 +913,7 @@ class CrownAndLanceGdxGame(
         )
         updateCampaign(res.state)
         vignetteResult = VignetteResultBanner(
-            title = if (won) "BALLISTA ASSAULT VICTORIOUS!" else "ASSAULT REPULSED",
+            title = if (won) "BALLISTA DEFENSE VICTORIOUS!" else "RAMPART OVERRUN",
             subtitle = res.message,
             accentSuccess = won,
         )
@@ -1340,8 +1341,8 @@ class CrownAndLanceGdxGame(
             vignetteRulesTitle = "FORTRESS SIEGE"
             vignetteRulesLines = listOf(
                 "1. Drag across open sky or tap -/+ Angle and Power buttons.",
-                "2. Check Wind Banner & previous-shot ghost dot; pick Boulder, Fire Pot, or Morale.",
-                "3. Tap LOOSE! to breach the Stone Keep or break Garrison Morale!",
+                "2. Check Wind Banner & previous-shot ghost dot; pick Boulder, Fire Pot, or Brimstone icon.",
+                "3. Tap the fire icon to breach the Stone Keep or break Garrison Morale!",
             )
             activeModal = ActiveModal.VIGNETTE_RULES
         } else {
@@ -1357,18 +1358,18 @@ class CrownAndLanceGdxGame(
         ballistaEngine = BallistaEngine(
             season = cur.season,
             difficulty = cur.difficulty,
-            isFortressDefense = false,
+            isFortressDefense = true,
             seed = rng.nextLong(),
         )
         ballistaResultCommitted = false
         phase = GamePhase.VIGNETTE_BALLISTA
         if (!vignetteRulesShownForBallista) {
             vignetteRulesShownForBallista = true
-            vignetteRulesTitle = "BALLISTA ATTACK"
+            vignetteRulesTitle = "BALLISTA DEFENSE"
             vignetteRulesLines = listOf(
-                "1. Drag anywhere on the field (or tap Up/Down) to aim the heavy torsion ballista.",
-                "2. Tap FIRE! to loose fast iron bolts. Arm IRON PIERCE to skewer two foes at once!",
-                "3. Shatter advancing Shield Vanguards, Battering Rams, and Archer Towers before the gate falls!",
+                "1. Enemy sally waves charge your forward rampart! Drag to aim (or tap Up/Down).",
+                "2. Choose Heavy or Piercing Bolts and tap the fire icon to loose iron bolts.",
+                "3. Shatter Shield Vanguards, Battering Rams, and Archer Towers before the gate falls!",
             )
             activeModal = ActiveModal.VIGNETTE_RULES
         } else {
@@ -1653,6 +1654,7 @@ class CrownAndLanceGdxGame(
         val bl = VignetteLayoutCalculator.computeBallista(leftX, bottomY, worldW, worldH, safe)
         ballistaAimDownRect.set(bl.aimDown)
         ballistaAimUpRect.set(bl.aimUp)
+        ballistaHeavyRect.set(bl.heavyBolt)
         ballistaPierceRect.set(bl.pierceToggle)
         ballistaFireRect.set(bl.fireBtn)
 

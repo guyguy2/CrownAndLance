@@ -176,7 +176,7 @@ enum class Difficulty(val label: String, val aiGoldBonus: Int, val aiAggressionS
 
 enum class MinigameKind(val title: String, val subtitle: String) {
     JOUST("Grand Joust", "Lance Tilt"),
-    BALLISTA("Ballista Attack", "Heavy Bolt Barrage"),
+    BALLISTA("Ballista Defense", "Rampart Bolt Barrage"),
     SIEGE("Fortress Siege", "Catapult Assault"),
     RAID("Castle Raid", "Sword Duel & Loot"),
     BATTLE("Field Battle", "Army Clash & Rally"),

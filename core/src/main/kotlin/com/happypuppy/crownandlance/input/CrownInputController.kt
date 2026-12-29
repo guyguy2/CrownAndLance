@@ -2,6 +2,7 @@ package com.happypuppy.crownandlance.input
 
 import com.happypuppy.crownandlance.render.RealmMapPixmapRenderer
 import com.happypuppy.crownandlance.sim.ArcheryEngine
+import com.happypuppy.crownandlance.sim.BallistaBoltKind
 import com.happypuppy.crownandlance.sim.BallistaEngine
 import com.happypuppy.crownandlance.sim.BattleOrder
 import com.happypuppy.crownandlance.sim.CampaignState
@@ -365,6 +366,7 @@ class CrownInputController {
         engine: BallistaEngine,
         aimDownRect: HitRect,
         aimUpRect: HitRect,
+        heavyBoltRect: HitRect,
         pierceRect: HitRect,
         fireRect: HitRect,
         onFire: () -> Unit,
@@ -381,6 +383,11 @@ class CrownInputController {
         }
         if (aimUpRect.contains(wx, wy)) {
             engine.adjustAimAngle(4f)
+            onAdjust()
+            return true
+        }
+        if (heavyBoltRect.contains(wx, wy)) {
+            engine.selectBolt(BallistaBoltKind.HEAVY)
             onAdjust()
             return true
         }

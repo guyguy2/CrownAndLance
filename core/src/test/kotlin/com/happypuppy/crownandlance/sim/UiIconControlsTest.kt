@@ -59,7 +59,24 @@ class UiIconControlsTest {
             "siege_power_plus",
             "ballista_aim_down",
             "ballista_aim_up",
+            "ballista_heavy_bolt",
+            "ballista_pierce",
+            "ballista_fire",
             "battle_retreat",
+            "battle_order_charge",
+            "battle_order_shield",
+            "battle_order_volley",
+            "battle_order_flank",
+            "battle_rally",
+            "archery_draw_fire",
+            "joust_spur",
+            "joust_strike",
+            "siege_ammo_boulder",
+            "siege_loose",
+            "raid_escape_gate",
+            "raid_tap_high",
+            "raid_tap_mid",
+            "raid_tap_low",
         )
         for (id in tier1IconOnlyIds) {
             val spec = CrownUiControls.byId(id)
@@ -76,13 +93,8 @@ class UiIconControlsTest {
             "rail_end_turn",
             "inspect_siege_keep",
             "inspect_march_here",
-            "joust_spur",
-            "joust_strike",
-            "siege_ammo_boulder",
             "siege_ammo_firepot",
             "siege_ammo_morale",
-            "siege_loose",
-            "raid_escape_gate",
             "muster_foot_1",
             "muster_foot_5",
             "muster_knight",
@@ -99,9 +111,6 @@ class UiIconControlsTest {
             "joust_wager_fame",
             "joust_wager_gold",
             "joust_wager_shire",
-            "raid_tap_high",
-            "raid_tap_mid",
-            "raid_tap_low",
             "settings_music",
             "settings_sfx",
             "settings_haptics",
@@ -113,14 +122,6 @@ class UiIconControlsTest {
             "settings_high_contrast",
             "coronation_main_menu",
             "rail_archery",
-            "ballista_pierce",
-            "ballista_fire",
-            "battle_order_charge",
-            "battle_order_shield",
-            "battle_order_volley",
-            "battle_order_flank",
-            "battle_rally",
-            "archery_draw_fire",
             "title_minigames",
         )
         for (id in tier2IconAndLabelIds) {
@@ -359,9 +360,33 @@ class UiIconControlsTest {
             assertTrue("Missing $call in CrownHudAndModals.kt", hudSrc.contains(call))
         }
 
-        // Siege & Raid vignette icon wiring + zero raw ASCII stepper text
-        for (call in listOf("drawMinusIcon(", "drawPlusIcon(", "drawCatapultFireIcon(", "drawEscapeGateIcon(")) {
+        // Siege & Vignette graphical icon wiring + zero raw ASCII stepper text or legacy text-only action buttons
+        val spritesSrc = java.io.File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/render/CrownSprites.kt").readText()
+        for (call in listOf("drawMinusIcon(", "drawPlusIcon(")) {
             assertTrue("Missing $call in VignetteRenderers.kt", vignetteSrc.contains(call))
+        }
+        for (spriteProp in listOf(
+            "iconAmmoBoulder",
+            "iconAmmoFirepot",
+            "iconAmmoBrimstone",
+            "iconFireCatapult",
+            "iconBoltHeavy",
+            "iconBoltPierce",
+            "iconFireBallista",
+            "iconOrderCharge",
+            "iconOrderShield",
+            "iconOrderVolley",
+            "iconOrderFlank",
+            "iconActionRallyHorn",
+            "iconActionBowDraw",
+            "iconActionLanceStrike",
+            "iconActionEscapeGate",
+        )) {
+            assertTrue("Missing $spriteProp in CrownSprites.kt", spritesSrc.contains("val $spriteProp:"))
+            assertTrue("Missing sprites.$spriteProp in VignetteRenderers.kt", vignetteSrc.contains("sprites.$spriteProp"))
+        }
+        for (legacyTextBtn in listOf("\"BOULDER\"", "\"LOOSE!\"", "\"FIRE!\"", "\"IRON PIERCE\"", "\"HOLD DRAW\"", "\"ESCAPE GATE\"")) {
+            assertFalse("Legacy text action button $legacyTextBtn should be replaced by graphical icon", vignetteSrc.contains(legacyTextBtn))
         }
         for (rawStepper in listOf("\"-1\"", "\"+1\"", "\"-5\"", "\"+5\"")) {
             assertFalse("Raw ASCII stepper $rawStepper should be replaced with vector icon", vignetteSrc.contains(rawStepper))

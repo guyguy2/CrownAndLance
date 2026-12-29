@@ -36,6 +36,7 @@ data class SiegeLayout(
 data class BallistaLayout(
     val aimDown: ControlBounds,
     val aimUp: ControlBounds,
+    val heavyBolt: ControlBounds,
     val pierceToggle: ControlBounds,
     val fireBtn: ControlBounds,
     val pause: ControlBounds,
@@ -90,8 +91,8 @@ object VignetteLayoutCalculator {
         val minY = safeMinY(bottomY, safe)
         val maxY = safeMaxY(bottomY, worldH, safe)
 
-        val spur = ControlBounds(minX, minY, 104f, 96f)
-        val strikeW = 168f
+        val spur = ControlBounds(minX, minY, 96f, 96f)
+        val strikeW = 112f
         val strikeH = 72f
         val strike = ControlBounds(maxX - strikeW, minY + 12f, strikeW, strikeH)
 
@@ -126,11 +127,11 @@ object VignetteLayoutCalculator {
         val padW = (maxX - padX).coerceAtLeast(240f)
         val swipePad = ControlBounds(padX, minY, padW, 96f)
 
-        val escapeW = 210f
+        val escapeW = 112f
         val escape = ControlBounds(maxX - escapeW, minY, escapeW, MIN_TARGET)
 
-        // Anchor Raid Tap-Assist stack cleanly above swipePad & escape so zero overlap on 16:9
-        val assistW = 88f
+        // Anchor Raid Tap-Assist icon stack cleanly above swipePad & escape so zero overlap on 16:9
+        val assistW = MIN_TARGET
         val assistH = MIN_TARGET
         val assistGap = 8f
         val assistX = maxX - assistW
@@ -179,24 +180,24 @@ object VignetteLayoutCalculator {
 
         // 4 steppers + 4 inner gaps + 3 group gaps
         val fixedW = stepperW * 4f + innerGap * 4f + groupGap * 3f
-        val flexW = (usableW - fixedW).coerceAtLeast(480f)
-        val looseW = (flexW * 0.27f).coerceIn(128f, 176f)
-        val ammoTotal = flexW - looseW
-        val ammo0W = ammoTotal * 0.315f
-        val ammo1W = ammoTotal * 0.335f
-        val ammo2W = ammoTotal - ammo0W - ammo1W
+        val flexW = (usableW - fixedW).coerceAtLeast(420f)
+        val looseW = (flexW * 0.28f).coerceIn(108f, 136f)
+        val ammoEachW = ((flexW - looseW) / 3f).coerceIn(84f, 124f)
+        val usedTotalW = ammoEachW * 3f + stepperW * 4f + looseW + innerGap * 4f + groupGap * 3f
+        val extraGap = ((usableW - usedTotalW) / 3f).coerceAtLeast(0f)
+        val spacedGroupGap = groupGap + extraGap
 
-        val ammo0 = ControlBounds(minX, minY, ammo0W, btnH)
-        val ammo1 = ControlBounds(ammo0.right + innerGap, minY, ammo1W, btnH)
-        val ammo2 = ControlBounds(ammo1.right + innerGap, minY, ammo2W, btnH)
+        val ammo0 = ControlBounds(minX, minY, ammoEachW, btnH)
+        val ammo1 = ControlBounds(ammo0.right + innerGap, minY, ammoEachW, btnH)
+        val ammo2 = ControlBounds(ammo1.right + innerGap, minY, ammoEachW, btnH)
 
-        val angMinus = ControlBounds(ammo2.right + groupGap, minY, stepperW, btnH)
+        val angMinus = ControlBounds(ammo2.right + spacedGroupGap, minY, stepperW, btnH)
         val angPlus = ControlBounds(angMinus.right + innerGap, minY, stepperW, btnH)
 
-        val pwrMinus = ControlBounds(angPlus.right + groupGap, minY, stepperW, btnH)
+        val pwrMinus = ControlBounds(angPlus.right + spacedGroupGap, minY, stepperW, btnH)
         val pwrPlus = ControlBounds(pwrMinus.right + innerGap, minY, stepperW, btnH)
 
-        val loose = ControlBounds(pwrPlus.right + groupGap, minY, looseW, btnH)
+        val loose = ControlBounds(maxX - looseW, minY, looseW, btnH)
 
         return SiegeLayout(
             ammo = listOf(ammo0, ammo1, ammo2),
@@ -218,14 +219,17 @@ object VignetteLayoutCalculator {
 
         val aimDown = ControlBounds(minX, minY, MIN_TARGET, btnH)
         val aimUp = ControlBounds(aimDown.right + gap, minY, MIN_TARGET, btnH)
-        val pierceW = 196f
-        val pierceToggle = ControlBounds(aimUp.right + 12f, minY, pierceW, btnH)
-        val fireW = 184f
+        val heavyW = 80f
+        val heavyBolt = ControlBounds(aimUp.right + 12f, minY, heavyW, btnH)
+        val pierceW = 84f
+        val pierceToggle = ControlBounds(heavyBolt.right + gap, minY, pierceW, btnH)
+        val fireW = 116f
         val fireBtn = ControlBounds(maxX - fireW, minY, fireW, btnH)
 
         return BallistaLayout(
             aimDown = aimDown,
             aimUp = aimUp,
+            heavyBolt = heavyBolt,
             pierceToggle = pierceToggle,
             fireBtn = fireBtn,
             pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
@@ -240,13 +244,13 @@ object VignetteLayoutCalculator {
         val gap = CrownUiControls.MIN_GAP
 
         val retreatW = MIN_TARGET
-        val rallyW = 166f
+        val rallyW = 116f
         val retreatBtn = ControlBounds(minX, minY, retreatW, btnH)
         val rallyBtn = ControlBounds(maxX - rallyW, minY, rallyW, btnH)
 
-        val ordersStartX = retreatBtn.right + 12f
-        val ordersTotalW = (rallyBtn.x - 12f - ordersStartX).coerceAtLeast(360f)
-        val orders = CrownUiControls.horizontalRowBounds(ordersStartX, minY, ordersTotalW, btnH, count = 4, gap = gap)
+        val ordersStartX = retreatBtn.right + 16f
+        val ordersTotalW = (rallyBtn.x - 16f - ordersStartX).coerceAtLeast(360f)
+        val orders = CrownUiControls.horizontalRowBounds(ordersStartX, minY, ordersTotalW, btnH, count = 4, gap = 12f)
 
         return FieldBattleLayout(
             orders = orders,
@@ -262,7 +266,7 @@ object VignetteLayoutCalculator {
         val minY = safeMinY(bottomY, safe)
         val maxY = safeMaxY(bottomY, worldH, safe)
 
-        val drawW = 220f
+        val drawW = 116f
         val drawH = 72f
         val drawFireBtn = ControlBounds(maxX - drawW, minY + 4f, drawW, drawH)
 

@@ -43,7 +43,6 @@ class VignetteRenderers(
     private val layout = GlyphLayout()
     private val scratchColor = Color()
     private val hudSb = StringBuilder(64)
-    private val sulfurColor = Color(0.95f, 0.85f, 0.25f, 1f)
     private val joustGroundColor = Color(0.04f, 0.06f, 0.11f, 0.72f)
     private val impactGlowColor = Color(0.961f, 0.620f, 0.043f, 0.35f)
     private val impactInnerColor = Color(0.067f, 0.094f, 0.173f, 0.72f)
@@ -57,6 +56,8 @@ class VignetteRenderers(
     private val boltIronColor = Color(0.88f, 0.94f, 0.99f, 1f)
     private val boltPierceGlow = Color(0.133f, 0.827f, 0.933f, 0.85f)
     private val flashTintColor = Color(1f, 0.45f, 0.45f, 1f)
+    private val dimIconTint = Color(0.52f, 0.56f, 0.64f, 0.72f)
+    private val badgeBgColor = Color(0.055f, 0.082f, 0.145f, 0.92f)
     private val houseColors = EnumMap<HouseId, Color>(HouseId::class.java).apply {
         HouseId.entries.forEach { put(it, Color.valueOf(it.colorHex)) }
     }
@@ -197,15 +198,17 @@ class VignetteRenderers(
             else -> GameUiPalette.SURFACE_CARD
         }
         val strikeContentColor = if (strikeActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY
-        GameUiPrimitives.drawButton(shapes, strikeRect, strikeFill, GameUiPalette.BORDER_SUBTLE, 14f)
-        CrownUiIcons.drawReticleIcon(
+        GameUiPrimitives.drawButton(
             shapes,
-            strikeRect.x + 28f,
-            strikeRect.y + strikeRect.h * 0.5f,
-            strikeContentColor,
+            strikeRect,
             strikeFill,
-            scale = 0.88f,
+            if (strikeActive && engine.impactRingActive) GameUiPalette.TEXT_PRIMARY else GameUiPalette.BORDER_SUBTLE,
+            14f,
         )
+        if (strikeActive) {
+            shapes.color = strikeContentColor
+            shapes.circle(strikeRect.x + strikeRect.w * 0.5f, strikeRect.y + strikeRect.h * 0.5f, 29f, 24)
+        }
 
         // Momentum meter (cleanly positioned between SPUR/STRIKE and clear of bottom safe inset)
         val meterX = spurRect.x + spurRect.w + 20f
@@ -218,22 +221,24 @@ class VignetteRenderers(
         shapes.end()
 
         batch.begin()
-        batch.draw(sprites.joustSpurEmblem, spurRect.x + (spurRect.w - 44f) * 0.5f, spurRect.y + 40f, 44f, 44f)
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, "SPUR",
-            spurRect.x + spurRect.w * 0.5f, spurRect.y + 22f,
-            fontScaleFactor * UiTypography.BUTTON,
-            if (engine.spurPulseActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
-            maxWidth = spurRect.w - 12f,
+        val spurIconSize = 64f
+        batch.draw(
+            sprites.joustSpurEmblem,
+            spurRect.x + (spurRect.w - spurIconSize) * 0.5f,
+            spurRect.y + (spurRect.h - spurIconSize) * 0.5f,
+            spurIconSize,
+            spurIconSize,
         )
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout,
-            if (engine.impactRingActive) "STRIKE!" else "STRIKE",
-            strikeRect.x + 48f + (strikeRect.w - 56f) * 0.5f, strikeRect.y + strikeRect.h * 0.5f,
-            fontScaleFactor * UiTypography.CTA,
-            strikeContentColor,
-            maxWidth = strikeRect.w - 56f,
+        val strikeIconSize = 54f
+        batch.color = if (strikeActive) Color.WHITE else dimIconTint
+        batch.draw(
+            sprites.iconActionLanceStrike,
+            strikeRect.x + (strikeRect.w - strikeIconSize) * 0.5f,
+            strikeRect.y + (strikeRect.h - strikeIconSize) * 0.5f,
+            strikeIconSize,
+            strikeIconSize,
         )
+        batch.color = Color.WHITE
         val centerHudX = meterX + meterW * 0.5f
         hudSb.setLength(0)
         hudSb.append("TILT ").append(engine.roundNumber)
@@ -420,14 +425,6 @@ class VignetteRenderers(
             GameUiPrimitives.drawCard(shapes, swipePadRect, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_PRIMARY, 16f)
         } else if (engine.stage == RaidStage.VAULT_LOOTING) {
             GameUiPrimitives.drawButton(shapes, escapeRect, GameUiPalette.ACCENT_SUCCESS, GameUiPalette.TEXT_PRIMARY)
-            CrownUiIcons.drawEscapeGateIcon(
-                shapes,
-                escapeRect.x + 28f,
-                escapeRect.y + escapeRect.h * 0.5f,
-                GameUiPalette.BG_CANVAS,
-                GameUiPalette.ACCENT_SUCCESS,
-                scale = 0.90f,
-            )
         }
         shapes.end()
 
@@ -453,14 +450,13 @@ class VignetteRenderers(
                 maxWidth = swipePadRect.w - 24f,
             )
         } else if (engine.stage == RaidStage.VAULT_LOOTING) {
-            GameUiPrimitives.drawCenteredText(
-                batch, font, layout,
-                "ESCAPE GATE",
-                escapeRect.x + 48f + (escapeRect.w - 56f) * 0.5f,
-                escapeRect.y + escapeRect.h * 0.5f,
-                fontScaleFactor * UiTypography.CTA,
-                GameUiPalette.BG_CANVAS,
-                maxWidth = escapeRect.w - 56f,
+            val gateIconSize = 52f
+            batch.draw(
+                sprites.iconActionEscapeGate,
+                escapeRect.x + (escapeRect.w - gateIconSize) * 0.5f,
+                escapeRect.y + (escapeRect.h - gateIconSize) * 0.5f,
+                gateIconSize,
+                gateIconSize,
             )
             if (!engine.captiveNobleRescued) {
                 GameUiPrimitives.drawCenteredText(
@@ -562,10 +558,12 @@ class VignetteRenderers(
         batch.draw(keepTex, SiegeEngine.CASTLE_OUTER_WALL_X, SiegeEngine.GROUND_Y, 224f, 220f)
 
         if (p != null && p.active) {
-            val pTex = if (p.ammoType == SiegeAmmoType.FIRE_POT) sprites.projFirepot else sprites.projBoulder
-            batch.color = if (p.ammoType == SiegeAmmoType.MORALE_VOLLEY) sulfurColor else Color.WHITE
-            batch.draw(pTex, p.x - 14f, p.y - 14f, 28f, 28f)
-            batch.color = Color.WHITE
+            val pTex = when (p.ammoType) {
+                SiegeAmmoType.BOULDER -> sprites.iconAmmoBoulder
+                SiegeAmmoType.FIRE_POT -> sprites.iconAmmoFirepot
+                SiegeAmmoType.MORALE_VOLLEY -> sprites.iconAmmoBrimstone
+            }
+            batch.draw(pTex, p.x - 16f, p.y - 16f, 32f, 32f)
         }
         batch.end()
 
@@ -591,16 +589,28 @@ class VignetteRenderers(
             CrownUiIcons.drawBackArrowIcon(shapes, 279f, 454f, GameUiPalette.ACCENT_PRIMARY, scale = 0.78f)
         }
 
-        // Bottom Controls
+        // Bottom Controls: 3 graphical ammo icon buttons + steppers + graphical fire icon button
         SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
             val selected = engine.selectedAmmo == ammo
+            val r = ammoRects[idx]
             GameUiPrimitives.drawButton(
                 shapes,
-                ammoRects[idx],
+                r,
                 if (selected) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_CARD,
                 if (selected) GameUiPalette.ROYAL_GOLD else GameUiPalette.BORDER_SUBTLE,
-                10f,
+                12f,
             )
+            if (ammo.goldCost > 0) {
+                GameUiPrimitives.drawRoundedRectFilled(
+                    shapes,
+                    r.x + r.w - 30f,
+                    r.y + 4f,
+                    26f,
+                    18f,
+                    6f,
+                    badgeBgColor,
+                )
+            }
         }
         GameUiPrimitives.drawButton(shapes, angleMinus, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, 10f)
         CrownUiIcons.drawMinusIcon(shapes, angleMinus.x + angleMinus.w * 0.5f, angleMinus.y + angleMinus.h * 0.5f, GameUiPalette.ACCENT_PRIMARY, scale = 1.12f)
@@ -613,22 +623,17 @@ class VignetteRenderers(
 
         val canFire = engine.projectile?.active != true && engine.ammoRemaining > 0
         val looseFill = if (canFire) GameUiPalette.ROYAL_GOLD else GameUiPalette.SURFACE_CARD
-        val looseContentColor = if (canFire) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY
         GameUiPrimitives.drawButton(
             shapes,
             looseRect,
             looseFill,
-            GameUiPalette.TEXT_PRIMARY,
+            if (canFire) GameUiPalette.TEXT_PRIMARY else GameUiPalette.BORDER_SUBTLE,
             12f,
         )
-        CrownUiIcons.drawCatapultFireIcon(
-            shapes,
-            looseRect.x + 26f,
-            looseRect.y + looseRect.h * 0.5f,
-            looseContentColor,
-            looseFill,
-            scale = 0.88f,
-        )
+        if (canFire) {
+            shapes.color = GameUiPalette.BG_CANVAS
+            shapes.circle(looseRect.x + looseRect.w * 0.5f, looseRect.y + looseRect.h * 0.5f, 27f, 24)
+        }
         shapes.end()
 
         batch.begin()
@@ -655,26 +660,33 @@ class VignetteRenderers(
             shadow = true,
         )
 
+        val ammoIconSize = 50f
         SiegeAmmoType.entries.forEachIndexed { idx, ammo ->
             val r = ammoRects[idx]
-            val iconSize = 26f
-            val iconY = r.y + (r.h - iconSize) * 0.5f
-            val tex = if (ammo == SiegeAmmoType.FIRE_POT) sprites.projFirepot else sprites.projBoulder
-            batch.color = if (ammo == SiegeAmmoType.MORALE_VOLLEY) sulfurColor else Color.WHITE
-            batch.draw(tex, r.x + 10f, iconY, iconSize, iconSize)
-            batch.color = Color.WHITE
-
-            val shortName = when (ammo) {
-                SiegeAmmoType.BOULDER -> "BOULDER"
-                SiegeAmmoType.FIRE_POT -> "FIRE ${ammo.goldCost}g"
-                SiegeAmmoType.MORALE_VOLLEY -> "MORALE ${ammo.goldCost}g"
+            val tex = when (ammo) {
+                SiegeAmmoType.BOULDER -> sprites.iconAmmoBoulder
+                SiegeAmmoType.FIRE_POT -> sprites.iconAmmoFirepot
+                SiegeAmmoType.MORALE_VOLLEY -> sprites.iconAmmoBrimstone
             }
-            GameUiPrimitives.drawCenteredText(
-                batch, font, layout, shortName,
-                r.x + 40f + (r.w - 48f) * 0.5f, r.y + r.h * 0.5f,
-                fontScaleFactor * UiTypography.BODY,
-                maxWidth = r.w - 48f,
+            val iconOffsetX = if (ammo.goldCost > 0) -6f else 0f
+            batch.draw(
+                tex,
+                r.x + (r.w - ammoIconSize) * 0.5f + iconOffsetX,
+                r.y + (r.h - ammoIconSize) * 0.5f,
+                ammoIconSize,
+                ammoIconSize,
             )
+            if (ammo.goldCost > 0) {
+                hudSb.setLength(0)
+                hudSb.append(ammo.goldCost).append('g')
+                GameUiPrimitives.drawCenteredText(
+                    batch, font, layout, hudSb.toString(),
+                    r.x + r.w - 17f, r.y + 13f,
+                    fontScaleFactor * UiTypography.COMPACT,
+                    GameUiPalette.ROYAL_GOLD,
+                    maxWidth = 26f,
+                )
+            }
         }
 
         GameUiPrimitives.drawCenteredText(
@@ -690,13 +702,16 @@ class VignetteRenderers(
             shadow = true,
         )
 
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, "LOOSE!",
-            looseRect.x + 44f + (looseRect.w - 52f) * 0.5f, looseRect.y + looseRect.h * 0.5f,
-            fontScaleFactor * UiTypography.CTA,
-            looseContentColor,
-            maxWidth = looseRect.w - 52f,
+        val looseIconSize = 52f
+        batch.color = if (canFire) Color.WHITE else dimIconTint
+        batch.draw(
+            sprites.iconFireCatapult,
+            looseRect.x + (looseRect.w - looseIconSize) * 0.5f,
+            looseRect.y + (looseRect.h - looseIconSize) * 0.5f,
+            looseIconSize,
+            looseIconSize,
         )
+        batch.color = Color.WHITE
         batch.end()
     }
 
@@ -711,6 +726,7 @@ class VignetteRenderers(
         worldH: Float,
         aimDownRect: HitRect,
         aimUpRect: HitRect,
+        heavyBoltRect: HitRect,
         pierceRect: HitRect,
         fireRect: HitRect,
     ) {
@@ -849,11 +865,20 @@ class VignetteRenderers(
 
         drawCardBox(shapes, 620f, 456f, 240f, 64f, radius = 10f)
 
-        // Bottom Controls
+        // Bottom Controls: aim steppers + Heavy Bolt icon + Piercing Bolt icon + reload bar + Fire icon
         GameUiPrimitives.drawButton(shapes, aimDownRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, 10f)
         CrownUiIcons.drawDownChevronIcon(shapes, aimDownRect.x + aimDownRect.w * 0.5f, aimDownRect.y + aimDownRect.h * 0.5f, GameUiPalette.ACCENT_PRIMARY, scale = 1.15f)
         GameUiPrimitives.drawButton(shapes, aimUpRect, GameUiPalette.SURFACE_ELEVATED, GameUiPalette.ACCENT_PRIMARY, 10f)
         CrownUiIcons.drawUpChevronIcon(shapes, aimUpRect.x + aimUpRect.w * 0.5f, aimUpRect.y + aimUpRect.h * 0.5f, GameUiPalette.ACCENT_PRIMARY, scale = 1.15f)
+
+        val heavySelected = engine.selectedBolt == BallistaBoltKind.HEAVY
+        GameUiPrimitives.drawButton(
+            shapes,
+            heavyBoltRect,
+            if (heavySelected) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.SURFACE_CARD,
+            if (heavySelected) GameUiPalette.ROYAL_GOLD else GameUiPalette.BORDER_SUBTLE,
+            12f,
+        )
 
         val pierceSelected = engine.selectedBolt == BallistaBoltKind.PIERCING
         val pierceFill = when {
@@ -861,12 +886,28 @@ class VignetteRenderers(
             engine.piercingReady -> GameUiPalette.SURFACE_ELEVATED
             else -> GameUiPalette.SURFACE_HUD
         }
-        val pierceBorder = if (engine.piercingReady || pierceSelected) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.BORDER_SUBTLE
-        val pierceInk = if (pierceSelected) GameUiPalette.BG_CANVAS else if (engine.piercingReady) GameUiPalette.TEXT_PRIMARY else GameUiPalette.TEXT_SECONDARY
-        GameUiPrimitives.drawButton(shapes, pierceRect, pierceFill, pierceBorder, 10f)
-        CrownUiIcons.drawBallistaIcon(shapes, pierceRect.x + 26f, pierceRect.y + pierceRect.h * 0.5f, pierceInk, scale = 0.88f)
+        val pierceBorder = when {
+            pierceSelected -> GameUiPalette.TEXT_PRIMARY
+            engine.piercingReady -> GameUiPalette.ACCENT_PRIMARY
+            else -> GameUiPalette.BORDER_SUBTLE
+        }
+        GameUiPrimitives.drawButton(shapes, pierceRect, pierceFill, pierceBorder, 12f)
+        if (pierceSelected) {
+            shapes.color = GameUiPalette.BG_CANVAS
+            shapes.circle(pierceRect.x + pierceRect.w * 0.5f, pierceRect.y + pierceRect.h * 0.5f, 26f, 22)
+        } else if (!engine.piercingReady) {
+            GameUiPrimitives.drawRoundedRectFilled(
+                shapes,
+                pierceRect.x + pierceRect.w - 30f,
+                pierceRect.y + 4f,
+                26f,
+                18f,
+                6f,
+                badgeBgColor,
+            )
+        }
 
-        // Reload bar between pierce toggle & fire button
+        // Reload bar between pierce bolt icon & fire icon button
         val barX = pierceRect.x + pierceRect.w + 14f
         val barW = (fireRect.x - 14f - barX).coerceAtLeast(120f)
         val barY = pierceRect.y + 18f
@@ -875,9 +916,17 @@ class VignetteRenderers(
         shapes.rect(barX + 6f, barY + 6f, (barW - 12f) * engine.reloadProgress, 16f)
 
         val fireFill = if (engine.canFire) GameUiPalette.ROYAL_GOLD else GameUiPalette.SURFACE_CARD
-        val fireInk = if (engine.canFire) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY
-        GameUiPrimitives.drawButton(shapes, fireRect, fireFill, GameUiPalette.TEXT_PRIMARY, 12f)
-        CrownUiIcons.drawBallistaIcon(shapes, fireRect.x + 28f, fireRect.y + fireRect.h * 0.5f, fireInk, scale = 0.94f)
+        GameUiPrimitives.drawButton(
+            shapes,
+            fireRect,
+            fireFill,
+            if (engine.canFire) GameUiPalette.TEXT_PRIMARY else GameUiPalette.BORDER_SUBTLE,
+            12f,
+        )
+        if (engine.canFire) {
+            shapes.color = GameUiPalette.BG_CANVAS
+            shapes.circle(fireRect.x + fireRect.w * 0.5f, fireRect.y + fireRect.h * 0.5f, 27f, 24)
+        }
         shapes.end()
 
         batch.begin()
@@ -902,25 +951,46 @@ class VignetteRenderers(
 
         GameUiPrimitives.drawCenteredText(batch, font, layout, engine.lastFeedback, 480f, 432f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD, maxWidth = 760f, shadow = true)
 
-        val pierceLabel = when {
-            pierceSelected -> "PIERCE ARMED"
-            engine.piercingReady -> "IRON PIERCE"
-            else -> "CD ${(engine.piercingCooldown + 0.9f).toInt()}s"
-        }
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, pierceLabel,
-            pierceRect.x + 46f + (pierceRect.w - 52f) * 0.5f, pierceRect.y + pierceRect.h * 0.5f,
-            fontScaleFactor * UiTypography.BODY, pierceInk, maxWidth = pierceRect.w - 54f,
+        val boltIconSize = 50f
+        batch.draw(
+            sprites.iconBoltHeavy,
+            heavyBoltRect.x + (heavyBoltRect.w - boltIconSize) * 0.5f,
+            heavyBoltRect.y + (heavyBoltRect.h - boltIconSize) * 0.5f,
+            boltIconSize,
+            boltIconSize,
         )
+        batch.color = if (engine.piercingReady || pierceSelected) Color.WHITE else dimIconTint
+        batch.draw(
+            sprites.iconBoltPierce,
+            pierceRect.x + (pierceRect.w - boltIconSize) * 0.5f,
+            pierceRect.y + (pierceRect.h - boltIconSize) * 0.5f,
+            boltIconSize,
+            boltIconSize,
+        )
+        batch.color = Color.WHITE
+        if (!engine.piercingReady && !pierceSelected) {
+            hudSb.setLength(0)
+            hudSb.append((engine.piercingCooldown + 0.9f).toInt()).append('s')
+            GameUiPrimitives.drawCenteredText(
+                batch, font, layout, hudSb.toString(),
+                pierceRect.x + pierceRect.w - 17f, pierceRect.y + 13f,
+                fontScaleFactor * UiTypography.COMPACT, GameUiPalette.ACCENT_PRIMARY, maxWidth = 26f,
+            )
+        }
         GameUiPrimitives.drawCenteredText(
             batch, font, layout, if (engine.canFire) "BOLT READY" else "CRANKING...",
             barX + barW * 0.5f, barY + 42f, fontScaleFactor * UiTypography.COMPACT, GameUiPalette.TEXT_PRIMARY, maxWidth = barW, shadow = true,
         )
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, "FIRE!",
-            fireRect.x + 48f + (fireRect.w - 56f) * 0.5f, fireRect.y + fireRect.h * 0.5f,
-            fontScaleFactor * UiTypography.CTA, fireInk, maxWidth = fireRect.w - 56f,
+        val fireIconSize = 54f
+        batch.color = if (engine.canFire) Color.WHITE else dimIconTint
+        batch.draw(
+            sprites.iconFireBallista,
+            fireRect.x + (fireRect.w - fireIconSize) * 0.5f,
+            fireRect.y + (fireRect.h - fireIconSize) * 0.5f,
+            fireIconSize,
+            fireIconSize,
         )
+        batch.color = Color.WHITE
         batch.end()
     }
 
@@ -1014,7 +1084,7 @@ class VignetteRenderers(
         GameUiPrimitives.drawButton(shapes, retreatRect, GameUiPalette.SURFACE_HUD, GameUiPalette.ACCENT_DANGER, 10f)
         CrownUiIcons.drawBackArrowIcon(shapes, retreatRect.x + retreatRect.w * 0.5f, retreatRect.y + retreatRect.h * 0.5f, GameUiPalette.ACCENT_DANGER, scale = 1.15f)
 
-        // 4 Tactical Orders
+        // 4 Tactical Orders (pure 16-bit graphical icon buttons)
         BattleOrder.entries.forEachIndexed { idx, order ->
             val r = orderRects[idx]
             val selected = engine.playerOrder == order
@@ -1025,27 +1095,32 @@ class VignetteRenderers(
                 selected -> GameUiPalette.TEXT_PRIMARY
                 else -> GameUiPalette.BORDER_SUBTLE
             }
-            val iconInk = if (selected) GameUiPalette.BG_CANVAS else if (countersEnemy) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.TEXT_PRIMARY
-            GameUiPrimitives.drawButton(shapes, r, fill, border, 10f)
-            val icx = r.x + 22f
-            val icy = r.y + r.h * 0.5f
-            when (order) {
-                BattleOrder.CHARGE -> CrownUiIcons.drawLanceIcon(shapes, icx, icy, iconInk, scale = 0.80f)
-                BattleOrder.SHIELD -> CrownUiIcons.drawShieldIcon(shapes, icx, icy, iconInk, fill, scale = 0.80f)
-                BattleOrder.VOLLEY -> CrownUiIcons.drawLongbowIcon(shapes, icx, icy, iconInk, scale = 0.80f)
-                BattleOrder.FLANK -> CrownUiIcons.drawDaggerIcon(shapes, icx, icy, iconInk, scale = 0.80f)
+            GameUiPrimitives.drawButton(shapes, r, fill, border, 12f)
+            if (selected) {
+                shapes.color = GameUiPalette.BG_CANVAS
+                shapes.circle(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 27f, 24)
             }
         }
 
-        // Rally Horn CTA with charge fill
+        // Rally Horn graphical icon button with charge fill bar
         val rallyFill = if (engine.rallyReady) GameUiPalette.ROYAL_GOLD else GameUiPalette.SURFACE_CARD
-        val rallyInk = if (engine.rallyReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY
         GameUiPrimitives.drawButton(shapes, rallyRect, rallyFill, if (engine.rallyReady) GameUiPalette.TEXT_PRIMARY else GameUiPalette.BORDER_SUBTLE, 12f)
-        if (!engine.rallyReady) {
+        if (engine.rallyReady) {
+            shapes.color = GameUiPalette.BG_CANVAS
+            shapes.circle(rallyRect.x + rallyRect.w * 0.5f, rallyRect.y + rallyRect.h * 0.5f, 27f, 24)
+        } else {
             shapes.color = GameUiPalette.ACCENT_WARN
-            shapes.rect(rallyRect.x + 6f, rallyRect.y + 5f, (rallyRect.w - 12f) * engine.rallyCharge, 6f)
+            shapes.rect(rallyRect.x + 8f, rallyRect.y + 4f, (rallyRect.w - 16f) * engine.rallyCharge, 5f)
+            GameUiPrimitives.drawRoundedRectFilled(
+                shapes,
+                rallyRect.x + rallyRect.w - 36f,
+                rallyRect.y + 11f,
+                32f,
+                16f,
+                5f,
+                badgeBgColor,
+            )
         }
-        CrownUiIcons.drawRallyHornIcon(shapes, rallyRect.x + 26f, rallyRect.y + rallyRect.h * 0.5f, rallyInk, scale = 0.90f)
         shapes.end()
 
         batch.begin()
@@ -1056,25 +1131,42 @@ class VignetteRenderers(
         GameUiPrimitives.drawLeftText(batch, font, layout, "${engine.attackerHouse.displayName.removePrefix("House ")}: ${engine.attackerTroops.toInt()}", 76f, 500f, fontScaleFactor * UiTypography.BODY, atkCol, maxWidth = 220f)
         GameUiPrimitives.drawLeftText(batch, font, layout, "${engine.defenderHouse?.displayName?.removePrefix("House ") ?: "Garrison"}: ${engine.defenderTroops.toInt()}", 590f, 500f, fontScaleFactor * UiTypography.BODY, defCol, maxWidth = 220f)
 
-        GameUiPrimitives.drawCenteredText(batch, font, layout, "FOE: ${engine.enemyOrder.label}", 444f, 498f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY, maxWidth = 224f)
-        GameUiPrimitives.drawCenteredText(batch, font, layout, engine.advantageLabel, 444f, 468f, fontScaleFactor * UiTypography.BODY, advColor, maxWidth = 224f)
+        // Show enemy order icon inside the center matchup banner for instant visual matching
+        batch.draw(orderIconFor(engine.enemyOrder), 336f, 460f, 44f, 44f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, "FOE: ${engine.enemyOrder.label}", 472f, 498f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.TEXT_PRIMARY, maxWidth = 172f)
+        GameUiPrimitives.drawCenteredText(batch, font, layout, engine.advantageLabel, 472f, 468f, fontScaleFactor * UiTypography.BODY, advColor, maxWidth = 172f)
         GameUiPrimitives.drawCenteredText(batch, font, layout, engine.lastFeedback, 480f, 418f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD, maxWidth = 760f, shadow = true)
 
+        val orderIconSize = 52f
         BattleOrder.entries.forEachIndexed { idx, order ->
             val r = orderRects[idx]
-            val selected = engine.playerOrder == order
-            val ink = if (selected) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY
-            GameUiPrimitives.drawCenteredText(
-                batch, font, layout, order.label,
-                r.x + 36f + (r.w - 42f) * 0.5f, r.y + r.h * 0.5f,
-                fontScaleFactor * UiTypography.BODY, ink, maxWidth = r.w - 42f,
+            batch.draw(
+                orderIconFor(order),
+                r.x + (r.w - orderIconSize) * 0.5f,
+                r.y + (r.h - orderIconSize) * 0.5f,
+                orderIconSize,
+                orderIconSize,
             )
         }
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout, if (engine.rallyReady) "RALLY!" else "RALLY ${(engine.rallyCharge * 100).toInt()}%",
-            rallyRect.x + 44f + (rallyRect.w - 50f) * 0.5f, rallyRect.y + rallyRect.h * 0.5f,
-            fontScaleFactor * UiTypography.BUTTON, rallyInk, maxWidth = rallyRect.w - 50f,
+        val rallyIconSize = 50f
+        batch.color = if (engine.rallyReady) Color.WHITE else dimIconTint
+        batch.draw(
+            sprites.iconActionRallyHorn,
+            rallyRect.x + (rallyRect.w - rallyIconSize) * 0.5f - (if (engine.rallyReady) 0f else 8f),
+            rallyRect.y + (rallyRect.h - rallyIconSize) * 0.5f + (if (engine.rallyReady) 0f else 2f),
+            rallyIconSize,
+            rallyIconSize,
         )
+        batch.color = Color.WHITE
+        if (!engine.rallyReady) {
+            hudSb.setLength(0)
+            hudSb.append((engine.rallyCharge * 100).toInt()).append('%')
+            GameUiPrimitives.drawCenteredText(
+                batch, font, layout, hudSb.toString(),
+                rallyRect.x + rallyRect.w - 20f, rallyRect.y + 19f,
+                fontScaleFactor * UiTypography.COMPACT, GameUiPalette.ACCENT_WARN, maxWidth = 32f,
+            )
+        }
         batch.end()
     }
 
@@ -1167,10 +1259,11 @@ class VignetteRenderers(
         shapes.color = if (engine.drawTension >= 0.72f) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
         shapes.rect(meterX + 8f, meterY + 8f, (meterW - 16f) * engine.drawTension, 18f)
 
-        // DRAW / LOOSE Button
+        // Graphical Longbow Draw/Loose Button
         val btnFill = if (engine.isDrawing) GameUiPalette.ROYAL_GOLD else GameUiPalette.ACCENT_PRIMARY
         GameUiPrimitives.drawButton(shapes, drawFireRect, btnFill, GameUiPalette.TEXT_PRIMARY, 14f)
-        CrownUiIcons.drawLongbowIcon(shapes, drawFireRect.x + 30f, drawFireRect.y + drawFireRect.h * 0.5f, GameUiPalette.BG_CANVAS, scale = 1.0f)
+        shapes.color = GameUiPalette.BG_CANVAS
+        shapes.circle(drawFireRect.x + drawFireRect.w * 0.5f, drawFireRect.y + drawFireRect.h * 0.5f, 30f, 24)
         shapes.end()
 
         batch.begin()
@@ -1186,16 +1279,25 @@ class VignetteRenderers(
         GameUiPrimitives.drawCenteredText(batch, font, layout, engine.lastFeedback, 480f, 428f, fontScaleFactor * UiTypography.BUTTON, GameUiPalette.ROYAL_GOLD, maxWidth = 760f, shadow = true)
         GameUiPrimitives.drawCenteredText(
             batch, font, layout,
-            if (engine.isDrawing) "RELEASE TO LOOSE!" else "DRAG TARGET TO AIM  |  HOLD DRAW",
+            if (engine.isDrawing) "RELEASE TO LOOSE!" else "DRAG TARGET TO AIM  |  HOLD BOW & RELEASE",
             meterX + meterW * 0.5f, meterY + 50f, fontScaleFactor * UiTypography.BODY, GameUiPalette.TEXT_PRIMARY, maxWidth = meterW, shadow = true,
         )
-        GameUiPrimitives.drawCenteredText(
-            batch, font, layout,
-            if (engine.isDrawing) "LOOSE!" else "HOLD DRAW",
-            drawFireRect.x + 50f + (drawFireRect.w - 58f) * 0.5f, drawFireRect.y + drawFireRect.h * 0.5f,
-            fontScaleFactor * UiTypography.CTA, GameUiPalette.BG_CANVAS, maxWidth = drawFireRect.w - 58f,
+        val bowIconSize = 56f
+        batch.draw(
+            sprites.iconActionBowDraw,
+            drawFireRect.x + (drawFireRect.w - bowIconSize) * 0.5f,
+            drawFireRect.y + (drawFireRect.h - bowIconSize) * 0.5f,
+            bowIconSize,
+            bowIconSize,
         )
         batch.end()
+    }
+
+    private fun orderIconFor(order: BattleOrder): Texture = when (order) {
+        BattleOrder.CHARGE -> sprites.iconOrderCharge
+        BattleOrder.SHIELD -> sprites.iconOrderShield
+        BattleOrder.VOLLEY -> sprites.iconOrderVolley
+        BattleOrder.FLANK -> sprites.iconOrderFlank
     }
 
     private fun drawAnimatedKnight(

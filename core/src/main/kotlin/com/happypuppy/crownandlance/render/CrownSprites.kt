@@ -49,11 +49,11 @@ class KnightWalkRig(
 }
 
 /**
- * Centralized asset loader & disposer for all 5 widescreen backdrops, 32 alpha-cut 16-bit sprites,
- * and the Happy Puppy logo. Call [dispose] from ApplicationAdapter.dispose().
+ * Centralized asset loader & disposer for all widescreen backdrops, alpha-cut 16-bit sprites,
+ * action icon sprites, and the Happy Puppy logo. Call [dispose] from ApplicationAdapter.dispose().
  */
 class CrownSprites {
-    private val textures = LinkedHashMap<String, Texture>(40)
+    private val textures = LinkedHashMap<String, Texture>(64)
 
     val bgTitleKeep: Texture = load("sprites/bg_title_keep.png")
     val bgJoustLists: Texture = load("sprites/bg_joust_lists.png")
@@ -172,6 +172,23 @@ class CrownSprites {
     val ballistaRam: Texture = load("sprites/ballista_ram.png")
     val ballistaTower: Texture = load("sprites/ballista_tower.png")
     val archeryTarget: Texture = load("sprites/archery_target.png")
+
+    // Custom 16-bit graphical action & ammunition icon sprites
+    val iconAmmoBoulder: Texture = load("sprites/icon_ammo_boulder.png")
+    val iconAmmoFirepot: Texture = load("sprites/icon_ammo_firepot.png")
+    val iconAmmoBrimstone: Texture = load("sprites/icon_ammo_brimstone.png")
+    val iconFireCatapult: Texture = load("sprites/icon_fire_catapult.png")
+    val iconBoltHeavy: Texture = load("sprites/icon_bolt_heavy.png")
+    val iconBoltPierce: Texture = load("sprites/icon_bolt_pierce.png")
+    val iconFireBallista: Texture = load("sprites/icon_fire_ballista.png")
+    val iconOrderCharge: Texture = load("sprites/icon_order_charge.png")
+    val iconOrderShield: Texture = load("sprites/icon_order_shield.png")
+    val iconOrderVolley: Texture = load("sprites/icon_order_volley.png")
+    val iconOrderFlank: Texture = load("sprites/icon_order_flank.png")
+    val iconActionRallyHorn: Texture = load("sprites/icon_action_rally_horn.png")
+    val iconActionBowDraw: Texture = load("sprites/icon_action_bow_draw.png")
+    val iconActionLanceStrike: Texture = load("sprites/icon_action_lance_strike.png")
+    val iconActionEscapeGate: Texture = load("sprites/icon_action_escape_gate.png")
 
     val happyPuppyLogo: Texture = load("images/happy_puppy_logo.png")
 

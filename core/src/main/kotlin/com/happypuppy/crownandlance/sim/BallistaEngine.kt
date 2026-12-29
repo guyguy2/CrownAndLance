@@ -55,14 +55,15 @@ data class BallistaTarget(
 )
 
 /**
- * Pure-Kotlin simulation for the Ballista Attack minigame (zero libGDX / Android imports).
- * Features taut, fast low-arc heavy bolts, reload cadence, wind deflection, piercing iron bolts,
- * and advancing enemy waves (Shield Vanguards, Battering Rams, and Archer Siege Towers).
+ * Pure-Kotlin simulation for the Ballista Defense minigame (zero libGDX / Android imports).
+ * Defend the stone rampart gate with taut, fast low-arc heavy bolts, reload cadence, wind
+ * deflection, piercing iron bolts, and advancing enemy waves (Shield Vanguards, Battering Rams,
+ * and Archer Siege Towers).
  */
 class BallistaEngine(
     val season: Season = Season.SPRING,
     val difficulty: Difficulty = Difficulty.KNIGHT,
-    val isFortressDefense: Boolean = false,
+    val isFortressDefense: Boolean = true,
     seed: Long = 3451L,
 ) {
     private val rng = SplitMix64(seed)
@@ -118,7 +119,7 @@ class BallistaEngine(
     var outcome: BallistaOutcome = BallistaOutcome.IN_PROGRESS
         private set
 
-    var lastFeedback: String = "Drag to aim, tap FIRE! Stop the enemy advance!"
+    var lastFeedback: String = "Drag to aim, tap fire! Hold the rampart!"
         private set
 
     val activeBolts: MutableList<BallistaBolt> = ArrayList(4)
@@ -161,6 +162,23 @@ class BallistaEngine(
         aimAngleDeg = angleDeg
         val dist = hypot(dx, dy)
         tension = ((dist - 120f) / 620f).coerceIn(0.55f, 1.0f)
+    }
+
+    fun selectBolt(kind: BallistaBoltKind): Boolean {
+        return when (kind) {
+            BallistaBoltKind.HEAVY -> {
+                selectedBolt = BallistaBoltKind.HEAVY
+                true
+            }
+            BallistaBoltKind.PIERCING -> {
+                if (piercingReady) {
+                    selectedBolt = BallistaBoltKind.PIERCING
+                    true
+                } else {
+                    false
+                }
+            }
+        }
     }
 
     fun togglePiercingBolt(): Boolean {

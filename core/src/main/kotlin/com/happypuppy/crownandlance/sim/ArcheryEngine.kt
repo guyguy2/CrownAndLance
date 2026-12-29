@@ -91,7 +91,7 @@ class ArcheryEngine(
         private set
     var lastShotRing: ArcheryHitRing? = null
         private set
-    var lastFeedback: String = "Drag to aim, hold DRAW & release to loose!"
+    var lastFeedback: String = "Drag to aim, hold bow & release to loose!"
         private set
 
     private var elapsed: Float = 0f

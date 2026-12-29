@@ -48,12 +48,18 @@ class BallistaEngineTest {
     @Test
     fun piercingBoltTriggersCooldownAndDealsExtraDamage() {
         val engine = BallistaEngine(season = Season.SUMMER, difficulty = Difficulty.KNIGHT, seed = 77L)
+        assertTrue(engine.isFortressDefense)
         assertTrue(engine.piercingReady)
+        assertTrue(engine.selectBolt(BallistaBoltKind.PIERCING))
+        assertEquals(BallistaBoltKind.PIERCING, engine.selectedBolt)
+        assertTrue(engine.selectBolt(BallistaBoltKind.HEAVY))
+        assertEquals(BallistaBoltKind.HEAVY, engine.selectedBolt)
         assertTrue(engine.togglePiercingBolt())
         assertEquals(BallistaBoltKind.PIERCING, engine.selectedBolt)
 
         assertTrue(engine.fire())
         assertFalse("Piercing bolt should go on cooldown after firing", engine.piercingReady)
+        assertFalse("Selecting piercing while on cooldown returns false", engine.selectBolt(BallistaBoltKind.PIERCING))
         assertEquals(BallistaBoltKind.HEAVY, engine.selectedBolt)
         assertEquals(2, engine.activeBolts.first().hitsRemaining)
     }

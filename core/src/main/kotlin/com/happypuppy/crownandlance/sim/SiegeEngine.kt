@@ -66,7 +66,7 @@ class SiegeEngine(
         private set
     var lastShotGhostY: Float? = null
         private set
-    var lastImpactMessage: String = "Adjust angle & power, then tap LOOSE!"
+    var lastImpactMessage: String = "Adjust angle & power, then fire!"
         private set
     var outcome: SiegeOutcome = SiegeOutcome.IN_PROGRESS
         private set

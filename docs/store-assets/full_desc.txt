@@ -3,9 +3,9 @@ Crown & Lance is a 16-bit medieval action and strategy game inspired by classic 
 100% offline-first and ad-free - no ads, no accounts, and no internet required.
 
 SIX TOUCH-ADAPTED ACTION MINIGAMES
-- Ballista Attack: Command a heavy torsion ballista on the ramparts. Drag to aim taut iron bolts, adjust for wind, arm double-piercing shots, and shatter advancing Shield Vanguards, Battering Rams, and Archer Towers before the gate falls.
-- Grand Joust: Rhythm-tap SPUR to build charge momentum, steer the damped Lance Reticule onto your rival's Helm, Shield, or Pauldron, and tap STRIKE inside the Golden Impact Ring.
-- Fortress Siege: Aim your catapult across open sky or precision Angle and Power controls with Wall-Breaker Boulders, Alchemical Fire Pots, and Morale Volleys.
+- Ballista Defense: Command a heavy torsion ballista on the ramparts. Drag to aim taut iron bolts, switch between Heavy and Piercing bolts, adjust for wind, and shatter advancing Shield Vanguards, Battering Rams, and Archer Towers before the gate falls.
+- Grand Joust: Rhythm-tap the spur to build charge momentum, steer the damped Lance Reticule onto your rival's Helm, Shield, or Pauldron, and strike inside the Golden Impact Ring.
+- Fortress Siege: Attack enemy castle walls with your catapult across open sky or precision Angle and Power controls using Wall-Breaker Boulders, Alchemical Fire Pots, and Brimstone Morale Volleys.
 - Castle Raid: Slip behind enemy walls before the Bell Alarm rings - space your duelist, swipe High/Mid/Low to parry telegraphed strikes, land Ripostes, loot Treasury Chests, and free captives.
 - Field Battle: Clash across sunlit meadows in real time. Counter enemy formations (Charge, Shield, Volley, Flank) and sound the Rally Horn to break the rival line.
 - Royal Archery: Draw your longbow into the golden tension band, read the Sherwood crosswind, and shoot across three progressive ranges including a moving target.
