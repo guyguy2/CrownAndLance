@@ -1,4 +1,5 @@
-What's new in Crown & Lance 1.0.8:
-- Added animated walking leg strides for knights in Castle Raid sword duels when advancing right, retreating left, guarding, or stalking
-- Animated knee lift, stride rhythm, torso bob, and ground shadows for the hero knight, Guard Captain, and Baron Champion
-- Fixed a crash when ending a turn and rebuilding the managed Realm Map texture on season or territory changes
+What's new in Crown & Lance 1.1.0:
+- Redesigned Realm Map into a unified 16-bit island with clear territories, solid roads, visible garrison counts, and a compact action bar
+- Added Ballista Attack: aim heavy bolts and piercing shots against advancing Shield Vanguards, Battering Rams, and Archer Towers
+- Added Field Battle (order counters + Rally Horn) and Royal Archery (3 ranges + moving target)
+- Added Quick Play Minigames Hub on Title for all 6 minigames
