@@ -10,6 +10,7 @@ enum class ActiveModal {
     BRIARWOOD,
     JOUST_PICKER,
     RAID_PICKER,
+    MINIGAME_HUB,
     BATTLE_CONFIRM,
     BATTLE_RESULT,
     TURN_SUMMARY,
@@ -47,7 +48,10 @@ object GameFlowController {
         phase == GamePhase.REALM_MAP ||
             phase == GamePhase.VIGNETTE_JOUST ||
             phase == GamePhase.VIGNETTE_RAID ||
-            phase == GamePhase.VIGNETTE_SIEGE
+            phase == GamePhase.VIGNETTE_SIEGE ||
+            phase == GamePhase.VIGNETTE_BALLISTA ||
+            phase == GamePhase.VIGNETTE_BATTLE ||
+            phase == GamePhase.VIGNETTE_ARCHERY
 
     /**
      * Keeps the active vignette (or realm map) visible behind the translucent Pause modal.

@@ -174,6 +174,15 @@ enum class Difficulty(val label: String, val aiGoldBonus: Int, val aiAggressionS
     SOVEREIGN("Sovereign", 5, 1.18f),
 }
 
+enum class MinigameKind(val title: String, val subtitle: String) {
+    JOUST("Grand Joust", "Lance Tilt"),
+    BALLISTA("Ballista Attack", "Heavy Bolt Barrage"),
+    SIEGE("Fortress Siege", "Catapult Assault"),
+    RAID("Castle Raid", "Sword Duel & Loot"),
+    BATTLE("Field Battle", "Army Clash & Rally"),
+    ARCHERY("Royal Archery", "Longbow Contest"),
+}
+
 enum class GamePhase {
     INTRO,
     TITLE,
@@ -183,6 +192,9 @@ enum class GamePhase {
     VIGNETTE_JOUST,
     VIGNETTE_RAID,
     VIGNETTE_SIEGE,
+    VIGNETTE_BALLISTA,
+    VIGNETTE_BATTLE,
+    VIGNETTE_ARCHERY,
     PAUSED,
     TURN_SUMMARY,
     CORONATION,

@@ -33,6 +33,27 @@ data class SiegeLayout(
     val pause: ControlBounds,
 )
 
+data class BallistaLayout(
+    val aimDown: ControlBounds,
+    val aimUp: ControlBounds,
+    val pierceToggle: ControlBounds,
+    val fireBtn: ControlBounds,
+    val pause: ControlBounds,
+)
+
+data class FieldBattleLayout(
+    val orders: List<ControlBounds>,
+    val rallyBtn: ControlBounds,
+    val retreatBtn: ControlBounds,
+    val pause: ControlBounds,
+)
+
+data class ArcheryLayout(
+    val drawFireBtn: ControlBounds,
+    val aimBox: ControlBounds,
+    val pause: ControlBounds,
+)
+
 data class SettingsModalLayout(
     val card: ControlBounds,
     val closeBtn: ControlBounds,
@@ -184,6 +205,76 @@ object VignetteLayoutCalculator {
             powerMinus = pwrMinus,
             powerPlus = pwrPlus,
             loose = loose,
+            pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
+        )
+    }
+
+    fun computeBallista(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): BallistaLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val btnH = MIN_TARGET
+        val gap = CrownUiControls.MIN_GAP
+
+        val aimDown = ControlBounds(minX, minY, MIN_TARGET, btnH)
+        val aimUp = ControlBounds(aimDown.right + gap, minY, MIN_TARGET, btnH)
+        val pierceW = 196f
+        val pierceToggle = ControlBounds(aimUp.right + 12f, minY, pierceW, btnH)
+        val fireW = 184f
+        val fireBtn = ControlBounds(maxX - fireW, minY, fireW, btnH)
+
+        return BallistaLayout(
+            aimDown = aimDown,
+            aimUp = aimUp,
+            pierceToggle = pierceToggle,
+            fireBtn = fireBtn,
+            pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
+        )
+    }
+
+    fun computeFieldBattle(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): FieldBattleLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val btnH = MIN_TARGET
+        val gap = CrownUiControls.MIN_GAP
+
+        val retreatW = MIN_TARGET
+        val rallyW = 166f
+        val retreatBtn = ControlBounds(minX, minY, retreatW, btnH)
+        val rallyBtn = ControlBounds(maxX - rallyW, minY, rallyW, btnH)
+
+        val ordersStartX = retreatBtn.right + 12f
+        val ordersTotalW = (rallyBtn.x - 12f - ordersStartX).coerceAtLeast(360f)
+        val orders = CrownUiControls.horizontalRowBounds(ordersStartX, minY, ordersTotalW, btnH, count = 4, gap = gap)
+
+        return FieldBattleLayout(
+            orders = orders,
+            rallyBtn = rallyBtn,
+            retreatBtn = retreatBtn,
+            pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
+        )
+    }
+
+    fun computeArchery(leftX: Float, bottomY: Float, worldW: Float, worldH: Float, safe: SafeInsets): ArcheryLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val maxY = safeMaxY(bottomY, worldH, safe)
+
+        val drawW = 220f
+        val drawH = 72f
+        val drawFireBtn = ControlBounds(maxX - drawW, minY + 4f, drawW, drawH)
+
+        val aimW = 460f
+        val aimH = 260f
+        val aimX = (minX + maxX - aimW) * 0.5f
+        val aimY = maxOf(130f, minY + 86f).coerceAtMost((maxY - aimH - 12f).coerceAtLeast(minY))
+        val aimBox = ControlBounds(aimX, aimY, aimW, aimH)
+
+        return ArcheryLayout(
+            drawFireBtn = drawFireBtn,
+            aimBox = aimBox,
             pause = pauseButton(leftX, bottomY, worldW, worldH, safe),
         )
     }

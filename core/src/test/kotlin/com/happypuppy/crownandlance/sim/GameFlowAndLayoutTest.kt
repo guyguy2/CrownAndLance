@@ -147,6 +147,18 @@ class GameFlowAndLayoutTest {
             GameFlowController.displayPhaseFor(GamePhase.PAUSED, GamePhase.VIGNETTE_SIEGE),
         )
         assertEquals(
+            GamePhase.VIGNETTE_BALLISTA,
+            GameFlowController.displayPhaseFor(GamePhase.PAUSED, GamePhase.VIGNETTE_BALLISTA),
+        )
+        assertEquals(
+            GamePhase.VIGNETTE_BATTLE,
+            GameFlowController.displayPhaseFor(GamePhase.PAUSED, GamePhase.VIGNETTE_BATTLE),
+        )
+        assertEquals(
+            GamePhase.VIGNETTE_ARCHERY,
+            GameFlowController.displayPhaseFor(GamePhase.PAUSED, GamePhase.VIGNETTE_ARCHERY),
+        )
+        assertEquals(
             GamePhase.REALM_MAP,
             GameFlowController.displayPhaseFor(GamePhase.PAUSED, GamePhase.REALM_MAP),
         )
@@ -198,6 +210,30 @@ class GameFlowAndLayoutTest {
                 siege.angleMinus, siege.anglePlus, siege.powerMinus, siege.powerPlus, siege.loose, siege.pause,
             )
             assertControlsValid("Siege($safe)", siegeControls, leftX, bottomY, worldW, worldH, safe)
+
+            // Ballista Attack
+            val ballista = VignetteLayoutCalculator.computeBallista(leftX, bottomY, worldW, worldH, safe)
+            assertControlsValid(
+                "Ballista($safe)",
+                listOf(ballista.aimDown, ballista.aimUp, ballista.pierceToggle, ballista.fireBtn, ballista.pause),
+                leftX, bottomY, worldW, worldH, safe,
+            )
+
+            // Field Battle
+            val battle = VignetteLayoutCalculator.computeFieldBattle(leftX, bottomY, worldW, worldH, safe)
+            assertControlsValid(
+                "FieldBattle($safe)",
+                listOf(battle.retreatBtn) + battle.orders + listOf(battle.rallyBtn, battle.pause),
+                leftX, bottomY, worldW, worldH, safe,
+            )
+
+            // Royal Archery
+            val archery = VignetteLayoutCalculator.computeArchery(leftX, bottomY, worldW, worldH, safe)
+            assertControlsValid(
+                "Archery($safe)",
+                listOf(archery.drawFireBtn, archery.pause),
+                leftX, bottomY, worldW, worldH, safe,
+            )
 
             // Settings Modal
             val settings = VignetteLayoutCalculator.computeSettingsModal(leftX, bottomY, worldW, worldH, safe)

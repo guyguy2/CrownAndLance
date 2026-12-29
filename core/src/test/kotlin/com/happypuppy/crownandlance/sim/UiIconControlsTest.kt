@@ -57,6 +57,9 @@ class UiIconControlsTest {
             "siege_angle_plus",
             "siege_power_minus",
             "siege_power_plus",
+            "ballista_aim_down",
+            "ballista_aim_up",
+            "battle_retreat",
         )
         for (id in tier1IconOnlyIds) {
             val spec = CrownUiControls.byId(id)
@@ -109,6 +112,16 @@ class UiIconControlsTest {
             "settings_reduced_motion",
             "settings_high_contrast",
             "coronation_main_menu",
+            "rail_archery",
+            "ballista_pierce",
+            "ballista_fire",
+            "battle_order_charge",
+            "battle_order_shield",
+            "battle_order_volley",
+            "battle_order_flank",
+            "battle_rally",
+            "archery_draw_fire",
+            "title_minigames",
         )
         for (id in tier2IconAndLabelIds) {
             val spec = CrownUiControls.byId(id)
@@ -309,6 +322,8 @@ class UiIconControlsTest {
             "fun drawFastForwardIcon(",
             "fun drawTapAssistIcon(",
             "fun drawContrastIcon(",
+            "fun drawBallistaIcon(",
+            "fun drawRallyHornIcon(",
         )) {
             assertTrue("Missing $fn in CrownUiIcons.kt", iconsSrc.contains(fn))
         }

@@ -213,6 +213,14 @@ def generate_sfx_and_loops():
     write_wav(os.path.join(SFX_DIR, "firepot_whoosh.wav"), sfx_sweep(420, 140, 0.38, 0.78), -0.7)
     write_wav(os.path.join(SFX_DIR, "wall_collapse.wav"), sfx_sweep(120, 38, 0.62, 0.75), -0.7)
 
+    # Ballista Attack, Field Battle & Royal Archery (6)
+    write_wav(os.path.join(SFX_DIR, "ballista_loose.wav"), sfx_sweep(560, 145, 0.19, 0.38) + 0.35 * synth_drum(130, 0.19, True), -0.7)
+    write_wav(os.path.join(SFX_DIR, "ballista_hit.wav"), sfx_sweep(290, 68, 0.26, 0.62), -0.7)
+    write_wav(os.path.join(SFX_DIR, "bow_draw.wav"), sfx_sweep(210, 380, 0.22, 0.28), -0.7)
+    write_wav(os.path.join(SFX_DIR, "arrow_loose.wav"), sfx_sweep(880, 310, 0.13, 0.55), -0.7)
+    write_wav(os.path.join(SFX_DIR, "arrow_hit.wav"), sfx_sweep(320, 110, 0.11, 0.42), -0.7)
+    write_wav(os.path.join(SFX_DIR, "battle_charge.wav"), sfx_chord([57, 64, 69, 76], 0.52, "brass"), -0.7)
+
     # UI tap (bonus helper for crisp UI feedback)
     write_wav(os.path.join(SFX_DIR, "ui_click.wav"), sfx_sweep(620, 420, 0.055, 0.1), -0.7)
 

@@ -63,6 +63,9 @@ object CrownUiControls {
         UiControlSpec("siege_angle_plus", "Increase catapult angle", ButtonPresentation.ICON_ONLY, 64f, 64f),
         UiControlSpec("siege_power_minus", "Decrease catapult power", ButtonPresentation.ICON_ONLY, 64f, 64f),
         UiControlSpec("siege_power_plus", "Increase catapult power", ButtonPresentation.ICON_ONLY, 64f, 64f),
+        UiControlSpec("ballista_aim_down", "Lower ballista aim", ButtonPresentation.ICON_ONLY, 64f, 64f),
+        UiControlSpec("ballista_aim_up", "Raise ballista aim", ButtonPresentation.ICON_ONLY, 64f, 64f),
+        UiControlSpec("battle_retreat", "Retreat from field battle", ButtonPresentation.ICON_ONLY, 64f, 64f),
 
         // Tier 2: Medieval domain actions with icon + concise label/cost
         UiControlSpec("rail_muster", "Muster and fortify", ButtonPresentation.ICON_AND_LABEL, 140f, 64f),
@@ -109,6 +112,16 @@ object CrownUiControls {
         UiControlSpec("settings_reduced_motion", "Toggle reduced motion", ButtonPresentation.ICON_AND_LABEL, 382f, 64f),
         UiControlSpec("settings_high_contrast", "Toggle high-contrast map borders", ButtonPresentation.ICON_AND_LABEL, 382f, 64f),
         UiControlSpec("coronation_main_menu", "Return to main menu", ButtonPresentation.ICON_AND_LABEL, 280f, 64f),
+        UiControlSpec("rail_archery", "Royal archery contest", ButtonPresentation.ICON_AND_LABEL, 140f, 64f),
+        UiControlSpec("ballista_pierce", "Toggle piercing iron bolt", ButtonPresentation.ICON_AND_LABEL, 180f, 64f),
+        UiControlSpec("ballista_fire", "Fire ballista bolt", ButtonPresentation.ICON_AND_LABEL, 160f, 64f),
+        UiControlSpec("battle_order_charge", "Issue cavalry charge order", ButtonPresentation.ICON_AND_LABEL, 90f, 64f),
+        UiControlSpec("battle_order_shield", "Issue shield wall order", ButtonPresentation.ICON_AND_LABEL, 90f, 64f),
+        UiControlSpec("battle_order_volley", "Issue archer volley order", ButtonPresentation.ICON_AND_LABEL, 90f, 64f),
+        UiControlSpec("battle_order_flank", "Issue flanking attack order", ButtonPresentation.ICON_AND_LABEL, 90f, 64f),
+        UiControlSpec("battle_rally", "Sound battle rally horn", ButtonPresentation.ICON_AND_LABEL, 150f, 64f),
+        UiControlSpec("archery_draw_fire", "Hold to draw bow and release to loose arrow", ButtonPresentation.ICON_AND_LABEL, 180f, 64f),
+        UiControlSpec("title_minigames", "Open quick play minigames", ButtonPresentation.ICON_AND_LABEL, 240f, 64f),
     )
 
     private val byIdMap: Map<String, UiControlSpec> = ALL.associateBy { it.id }

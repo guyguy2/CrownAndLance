@@ -60,6 +60,9 @@ class CrownSprites {
     val bgRaidHall: Texture = load("sprites/bg_raid_hall.png")
     val bgSiegeField: Texture = load("sprites/bg_siege_field.png")
     val bgCoronationThrone: Texture = load("sprites/bg_coronation_throne.png")
+    val bgBallistaRampart: Texture = load("sprites/bg_ballista_rampart.png")
+    val bgFieldBattle: Texture = load("sprites/bg_field_battle.png")
+    val bgArcheryGlade: Texture = load("sprites/bg_archery_glade.png")
 
     val crestBriarwood: Texture = load("sprites/crest_briarwood.png")
     val mapKeepStone: Texture = load("sprites/map_keep_stone.png")
@@ -164,6 +167,11 @@ class CrownSprites {
     val siegeKeepBreached: Texture = load("sprites/siege_keep_breached.png")
     val projBoulder: Texture = load("sprites/proj_boulder.png")
     val projFirepot: Texture = load("sprites/proj_firepot.png")
+
+    val ballistaWeapon: Texture = load("sprites/ballista_weapon.png")
+    val ballistaRam: Texture = load("sprites/ballista_ram.png")
+    val ballistaTower: Texture = load("sprites/ballista_tower.png")
+    val archeryTarget: Texture = load("sprites/archery_target.png")
 
     val happyPuppyLogo: Texture = load("images/happy_puppy_logo.png")
 

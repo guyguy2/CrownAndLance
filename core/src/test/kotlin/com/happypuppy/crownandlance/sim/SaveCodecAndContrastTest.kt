@@ -32,6 +32,7 @@ class SaveCodecAndContrastTest {
         state = CampaignEngine.endTurn(state, SplitMix64(19L))
 
         val encoded = CrownSaveCodec.encodeCampaign(state)
+        assertTrue("Expected CLSAVE_V2 header", encoded.startsWith("CLSAVE_V2\n"))
         val decoded = CrownSaveCodec.decodeCampaign(encoded)
         assertNotNull(decoded)
         assertEquals(state.scale, decoded!!.scale)
@@ -44,6 +45,29 @@ class SaveCodecAndContrastTest {
         assertEquals(state.houses, decoded.houses)
         assertEquals(state.shires, decoded.shires)
         assertEquals(state.diplomacy, decoded.diplomacy)
+
+        // Legacy CLSAVE_V1 compatibility check
+        val legacyV1 = encoded.replaceFirst("CLSAVE_V2", "CLSAVE_V1")
+        val decodedV1 = CrownSaveCodec.decodeCampaign(legacyV1)
+        assertNotNull("Legacy CLSAVE_V1 snapshots must still decode cleanly", decodedV1)
+        assertEquals(state.shires, decodedV1!!.shires)
+    }
+
+    @Test
+    fun allSimFilesHaveZeroGdxAndAndroidImports() {
+        var dir: File = File(requireNotNull(System.getProperty("user.dir"))).canonicalFile
+        while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
+            dir = requireNotNull(dir.parentFile)
+        }
+        val simDir = File(dir, "core/src/main/kotlin/com/happypuppy/crownandlance/sim")
+        val ktFiles = simDir.listFiles { f -> f.extension == "kt" } ?: emptyArray()
+        assertTrue("Expected >= 10 sim/*.kt files", ktFiles.size >= 10)
+        for (f in ktFiles) {
+            val txt = f.readText()
+            assertFalse("${f.name} must not import com.badlogic.gdx", txt.contains("import com.badlogic.gdx"))
+            assertFalse("${f.name} must not import android.", txt.contains("import android."))
+            assertFalse("${f.name} must not import androidx.", txt.contains("import androidx."))
+        }
     }
 
     @Test

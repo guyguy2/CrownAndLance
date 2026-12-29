@@ -1,8 +1,12 @@
 package com.happypuppy.crownandlance.input
 
 import com.happypuppy.crownandlance.render.RealmMapPixmapRenderer
+import com.happypuppy.crownandlance.sim.ArcheryEngine
+import com.happypuppy.crownandlance.sim.BallistaEngine
+import com.happypuppy.crownandlance.sim.BattleOrder
 import com.happypuppy.crownandlance.sim.CampaignState
 import com.happypuppy.crownandlance.sim.DuelHeight
+import com.happypuppy.crownandlance.sim.FieldBattleEngine
 import com.happypuppy.crownandlance.sim.JoustEngine
 import com.happypuppy.crownandlance.sim.JoustSubPhase
 import com.happypuppy.crownandlance.sim.RaidEngine
@@ -46,6 +50,15 @@ class CrownInputController {
     private var siegeLastX: Float = 0f
     private var siegeLastY: Float = 0f
 
+    // Ballista pointer state
+    private var ballistaAimPointer: Int = -1
+
+    // Archery pointer state
+    private var archeryAimPointer: Int = -1
+    private var archeryDrawPointer: Int = -1
+    private var archeryLastX: Float = 0f
+    private var archeryLastY: Float = 0f
+
     fun clearAllPointers() {
         mapDragPointer = -1
         mapDragOriginShire = null
@@ -55,6 +68,9 @@ class CrownInputController {
         raidMovePointer = -1
         raidGuardPointer = -1
         siegeDragPointer = -1
+        ballistaAimPointer = -1
+        archeryAimPointer = -1
+        archeryDrawPointer = -1
     }
 
     fun hitTestShire(state: CampaignState, wx: Float, wy: Float, radius: Float = 44f): Int? {
@@ -340,5 +356,137 @@ class CrownInputController {
         if (pointer != siegeDragPointer) return false
         siegeDragPointer = -1
         return true
+    }
+
+    fun onBallistaTouchDown(
+        pointer: Int,
+        wx: Float,
+        wy: Float,
+        engine: BallistaEngine,
+        aimDownRect: HitRect,
+        aimUpRect: HitRect,
+        pierceRect: HitRect,
+        fireRect: HitRect,
+        onFire: () -> Unit,
+        onAdjust: () -> Unit,
+    ): Boolean {
+        if (fireRect.contains(wx, wy)) {
+            onFire()
+            return true
+        }
+        if (aimDownRect.contains(wx, wy)) {
+            engine.adjustAimAngle(-4f)
+            onAdjust()
+            return true
+        }
+        if (aimUpRect.contains(wx, wy)) {
+            engine.adjustAimAngle(4f)
+            onAdjust()
+            return true
+        }
+        if (pierceRect.contains(wx, wy)) {
+            engine.togglePiercingBolt()
+            onAdjust()
+            return true
+        }
+        if (wy > 92f && wy < 450f) {
+            ballistaAimPointer = pointer
+            engine.aimAtWorldPoint(wx, wy)
+            return true
+        }
+        return false
+    }
+
+    fun onBallistaTouchDragged(pointer: Int, wx: Float, wy: Float, engine: BallistaEngine): Boolean {
+        if (pointer != ballistaAimPointer) return false
+        engine.aimAtWorldPoint(wx, wy)
+        return true
+    }
+
+    fun onBallistaTouchUp(pointer: Int): Boolean {
+        if (pointer != ballistaAimPointer) return false
+        ballistaAimPointer = -1
+        return true
+    }
+
+    fun onFieldBattleTouchDown(
+        wx: Float,
+        wy: Float,
+        engine: FieldBattleEngine,
+        orderRects: List<HitRect>,
+        rallyRect: HitRect,
+        retreatRect: HitRect,
+        onOrderChanged: () -> Unit,
+        onRallyHorn: () -> Unit,
+        onRetreat: () -> Unit,
+    ): Boolean {
+        if (retreatRect.contains(wx, wy)) {
+            engine.retreat()
+            onRetreat()
+            return true
+        }
+        if (rallyRect.contains(wx, wy)) {
+            if (engine.triggerRallyHorn()) onRallyHorn()
+            return true
+        }
+        orderRects.forEachIndexed { idx, r ->
+            if (r.contains(wx, wy) && idx < BattleOrder.entries.size) {
+                engine.issueOrder(BattleOrder.entries[idx])
+                onOrderChanged()
+                return true
+            }
+        }
+        return false
+    }
+
+    fun onArcheryTouchDown(
+        pointer: Int,
+        wx: Float,
+        wy: Float,
+        engine: ArcheryEngine,
+        drawFireRect: HitRect,
+        aimBox: HitRect,
+        onDrawStart: () -> Unit,
+    ): Boolean {
+        if (drawFireRect.contains(wx, wy)) {
+            archeryDrawPointer = pointer
+            engine.beginDraw()
+            onDrawStart()
+            return true
+        }
+        if (aimBox.contains(wx, wy) || wy > 96f) {
+            archeryAimPointer = pointer
+            archeryLastX = wx
+            archeryLastY = wy
+            return true
+        }
+        return false
+    }
+
+    fun onArcheryTouchDragged(pointer: Int, wx: Float, wy: Float, engine: ArcheryEngine): Boolean {
+        if (pointer != archeryAimPointer) return false
+        val dx = (wx - archeryLastX) * 0.90f
+        val dy = (wy - archeryLastY) * 0.90f
+        archeryLastX = wx
+        archeryLastY = wy
+        engine.moveAim(dx, dy)
+        return true
+    }
+
+    fun onArcheryTouchUp(
+        pointer: Int,
+        engine: ArcheryEngine,
+        onArrowLoosed: () -> Unit,
+    ): Boolean {
+        if (pointer == archeryDrawPointer) {
+            archeryDrawPointer = -1
+            if (engine.releaseArrow()) onArrowLoosed()
+            return true
+        }
+        if (pointer == archeryAimPointer) {
+            archeryAimPointer = -1
+            return true
+        }
+        return false
     }
 }

@@ -908,6 +908,55 @@ object CrownUiIcons {
         }
     }
 
+    /**
+     * Heavy torsion ballista / crossbow war engine facing RIGHT for Ballista Attack.
+     */
+    fun drawBallistaIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Horizontal tiller/stock + loaded bolt pointing right
+        drawThickLine(shapes, cx - 10.2f * scale, cy, cx + 8.6f * scale, cy, 3.0f * scale)
+        // Bold bolt head on the right
+        shapes.triangle(
+            cx + 6.4f * scale, cy + 4.4f * scale,
+            cx + 6.4f * scale, cy - 4.4f * scale,
+            cx + 12.2f * scale, cy,
+        )
+        // Front vertical torsion frame / prod curving gently backward from front mount
+        drawThickLine(shapes, cx + 3.4f * scale, cy, cx + 0.6f * scale, cy + 9.8f * scale, 2.8f * scale)
+        drawThickLine(shapes, cx + 3.4f * scale, cy, cx + 0.6f * scale, cy - 9.8f * scale, 2.8f * scale)
+        // Taut bowstring drawn back to winch behind center
+        drawThickLine(shapes, cx + 0.6f * scale, cy + 9.8f * scale, cx - 6.6f * scale, cy, 1.5f * scale)
+        drawThickLine(shapes, cx + 0.6f * scale, cy - 9.8f * scale, cx - 6.6f * scale, cy, 1.5f * scale)
+        // Small carriage wheel at rear
+        shapes.circle(cx - 5.0f * scale, cy - 5.2f * scale, 2.4f * scale, 12)
+    }
+
+    /**
+     * Brass war horn icon for Field Battle Rally Horn surge.
+     */
+    fun drawRallyHornIcon(shapes: ShapeRenderer, cx: Float, cy: Float, color: Color, scale: Float = 1f) {
+        shapes.color = color
+        // Curved mouthpiece -> flared bell pointing top-right
+        drawQuad(
+            shapes,
+            cx - 10.0f * scale, cy - 4.5f * scale,
+            cx - 8.4f * scale, cy - 7.0f * scale,
+            cx + 6.5f * scale, cy + 0.8f * scale,
+            cx + 4.0f * scale, cy + 5.8f * scale,
+        )
+        // Flared horn bell
+        shapes.triangle(
+            cx + 3.0f * scale, cy + 5.2f * scale,
+            cx + 7.0f * scale, cy - 1.2f * scale,
+            cx + 11.4f * scale, cy + 7.8f * scale,
+        )
+        shapes.triangle(
+            cx + 7.0f * scale, cy - 1.2f * scale,
+            cx + 11.4f * scale, cy + 7.8f * scale,
+            cx + 11.8f * scale, cy - 2.6f * scale,
+        )
+    }
+
     private fun drawThickLine(
         shapes: ShapeRenderer,
         x1: Float,

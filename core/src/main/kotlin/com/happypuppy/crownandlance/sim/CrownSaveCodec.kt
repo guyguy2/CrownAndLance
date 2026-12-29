@@ -7,7 +7,8 @@ import kotlin.math.pow
  * settings, Hall of Fame entries, and WCAG contrast verification helpers.
  */
 object CrownSaveCodec {
-    private const val MAGIC = "CLSAVE_V1"
+    private const val MAGIC = "CLSAVE_V2"
+    private const val MAGIC_V1 = "CLSAVE_V1"
 
     fun encodeSettings(s: GameSettings): String = listOf(
         s.soundEnabled,
@@ -150,7 +151,7 @@ object CrownSaveCodec {
         if (raw.isNullOrBlank()) return null
         return try {
             val lines = raw.lines()
-            if (lines.size < 7 || lines[0] != MAGIC) return null
+            if (lines.size < 7 || (lines[0] != MAGIC && lines[0] != MAGIC_V1)) return null
 
             val hdr = lines[1].split("|")
             if (hdr.size < 9) return null

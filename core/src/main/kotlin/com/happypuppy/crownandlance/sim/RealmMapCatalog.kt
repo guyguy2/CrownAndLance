@@ -37,11 +37,12 @@ data class RealmTopology(
 
 /**
  * Hand-crafted strategic island graphs for Quick Crown (10 shires) and Grand Realm (18 shires).
- * Coordinates live in normalized [0..1] map space, later projected onto the 960x540 tactical canvas.
+ * Coordinates live in normalized [0..1] map space, evenly spaced across the full landscape
+ * island viewport so crests, garrison badges, and names never overlap.
  */
 object RealmMapCatalog {
 
-    private fun hexPoly(cx: Float, cy: Float, rx: Float, ry: Float, wobble: Float = 0.012f): List<Vec2Point> =
+    private fun hexPoly(cx: Float, cy: Float, rx: Float, ry: Float, wobble: Float = 0.010f): List<Vec2Point> =
         listOf(
             Vec2Point(cx - rx * 0.55f, cy + ry * 0.92f + wobble),
             Vec2Point(cx + rx * 0.50f, cy + ry * 0.96f),
@@ -54,16 +55,16 @@ object RealmMapCatalog {
     val QUICK_CROWN: RealmTopology = RealmTopology(
         scale = CampaignScale.QUICK_CROWN,
         nodes = listOf(
-            ShireNode(0, "Ashford Vale", ShireTerrain.HEARTLAND, 7, 0.34f, 0.50f, hexPoly(0.34f, 0.50f, 0.095f, 0.115f)),
-            ShireNode(1, "Alderford", ShireTerrain.HEARTLAND, 6, 0.50f, 0.54f, hexPoly(0.50f, 0.54f, 0.090f, 0.110f)),
-            ShireNode(2, "Highkeep Tor", ShireTerrain.HIGHLAND, 6, 0.24f, 0.72f, hexPoly(0.24f, 0.72f, 0.090f, 0.110f)),
-            ShireNode(3, "Briarwood", ShireTerrain.FOREST, 5, 0.44f, 0.74f, hexPoly(0.44f, 0.74f, 0.095f, 0.105f)),
-            ShireNode(4, "Ironhorn Crag", ShireTerrain.HIGHLAND, 6, 0.20f, 0.34f, hexPoly(0.20f, 0.34f, 0.090f, 0.115f)),
-            ShireNode(5, "Dunmarsh", ShireTerrain.MARSH, 5, 0.40f, 0.28f, hexPoly(0.40f, 0.28f, 0.090f, 0.105f)),
-            ShireNode(6, "Dreadstone", ShireTerrain.HIGHLAND, 7, 0.72f, 0.72f, hexPoly(0.72f, 0.72f, 0.095f, 0.110f)),
-            ShireNode(7, "Blackfen", ShireTerrain.MARSH, 6, 0.76f, 0.46f, hexPoly(0.76f, 0.46f, 0.095f, 0.115f)),
-            ShireNode(8, "Goldcoast", ShireTerrain.COAST, 8, 0.58f, 0.26f, hexPoly(0.58f, 0.26f, 0.095f, 0.105f)),
-            ShireNode(9, "Frostford", ShireTerrain.COAST, 6, 0.78f, 0.24f, hexPoly(0.78f, 0.24f, 0.090f, 0.105f)),
+            ShireNode(0, "Ashford Vale", ShireTerrain.HEARTLAND, 7, 0.30f, 0.52f, hexPoly(0.30f, 0.52f, 0.095f, 0.115f)),
+            ShireNode(1, "Alderford", ShireTerrain.HEARTLAND, 6, 0.51f, 0.54f, hexPoly(0.51f, 0.54f, 0.095f, 0.115f)),
+            ShireNode(2, "Highkeep Tor", ShireTerrain.HIGHLAND, 6, 0.18f, 0.78f, hexPoly(0.18f, 0.78f, 0.095f, 0.110f)),
+            ShireNode(3, "Briarwood", ShireTerrain.FOREST, 5, 0.44f, 0.80f, hexPoly(0.44f, 0.80f, 0.095f, 0.110f)),
+            ShireNode(4, "Ironhorn Crag", ShireTerrain.HIGHLAND, 6, 0.14f, 0.28f, hexPoly(0.14f, 0.28f, 0.095f, 0.115f)),
+            ShireNode(5, "Dunmarsh", ShireTerrain.MARSH, 5, 0.41f, 0.21f, hexPoly(0.41f, 0.21f, 0.095f, 0.110f)),
+            ShireNode(6, "Dreadstone", ShireTerrain.HIGHLAND, 7, 0.76f, 0.78f, hexPoly(0.76f, 0.78f, 0.095f, 0.115f)),
+            ShireNode(7, "Blackfen", ShireTerrain.MARSH, 6, 0.82f, 0.48f, hexPoly(0.82f, 0.48f, 0.095f, 0.115f)),
+            ShireNode(8, "Goldcoast", ShireTerrain.COAST, 8, 0.60f, 0.22f, hexPoly(0.60f, 0.22f, 0.095f, 0.110f)),
+            ShireNode(9, "Frostford", ShireTerrain.COAST, 6, 0.84f, 0.20f, hexPoly(0.84f, 0.20f, 0.095f, 0.110f)),
         ),
         edges = listOf(
             ShireEdge(0, 1, EdgeKind.BRIDGE),
@@ -90,24 +91,24 @@ object RealmMapCatalog {
     val GRAND_REALM: RealmTopology = RealmTopology(
         scale = CampaignScale.GRAND_REALM,
         nodes = listOf(
-            ShireNode(0, "Ashford Vale", ShireTerrain.HEARTLAND, 8, 0.34f, 0.52f, hexPoly(0.34f, 0.52f, 0.072f, 0.090f)),
-            ShireNode(1, "Royal Crossing", ShireTerrain.HEARTLAND, 7, 0.48f, 0.52f, hexPoly(0.48f, 0.52f, 0.072f, 0.090f)),
-            ShireNode(2, "Highkeep Tor", ShireTerrain.HIGHLAND, 6, 0.20f, 0.76f, hexPoly(0.20f, 0.76f, 0.074f, 0.090f)),
-            ShireNode(3, "Kingswood", ShireTerrain.FOREST, 5, 0.35f, 0.74f, hexPoly(0.35f, 0.74f, 0.072f, 0.090f)),
-            ShireNode(4, "Briarwood Deep", ShireTerrain.FOREST, 5, 0.50f, 0.76f, hexPoly(0.50f, 0.76f, 0.072f, 0.090f)),
-            ShireNode(5, "Westcliff", ShireTerrain.COAST, 7, 0.16f, 0.54f, hexPoly(0.16f, 0.54f, 0.072f, 0.090f)),
-            ShireNode(6, "Ironhorn Crag", ShireTerrain.HIGHLAND, 6, 0.18f, 0.30f, hexPoly(0.18f, 0.30f, 0.074f, 0.092f)),
-            ShireNode(7, "Thornmeadow", ShireTerrain.HEARTLAND, 7, 0.32f, 0.32f, hexPoly(0.32f, 0.32f, 0.070f, 0.088f)),
+            ShireNode(0, "Ashford Vale", ShireTerrain.HEARTLAND, 8, 0.31f, 0.54f, hexPoly(0.31f, 0.54f, 0.072f, 0.090f)),
+            ShireNode(1, "Royal Crossing", ShireTerrain.HEARTLAND, 7, 0.48f, 0.54f, hexPoly(0.48f, 0.54f, 0.072f, 0.090f)),
+            ShireNode(2, "Highkeep Tor", ShireTerrain.HIGHLAND, 6, 0.16f, 0.80f, hexPoly(0.16f, 0.80f, 0.074f, 0.090f)),
+            ShireNode(3, "Kingswood", ShireTerrain.FOREST, 5, 0.34f, 0.79f, hexPoly(0.34f, 0.79f, 0.072f, 0.090f)),
+            ShireNode(4, "Briarwood Deep", ShireTerrain.FOREST, 5, 0.52f, 0.80f, hexPoly(0.52f, 0.80f, 0.072f, 0.090f)),
+            ShireNode(5, "Westcliff", ShireTerrain.COAST, 7, 0.12f, 0.54f, hexPoly(0.12f, 0.54f, 0.072f, 0.090f)),
+            ShireNode(6, "Ironhorn Crag", ShireTerrain.HIGHLAND, 6, 0.14f, 0.28f, hexPoly(0.14f, 0.28f, 0.074f, 0.092f)),
+            ShireNode(7, "Thornmeadow", ShireTerrain.HEARTLAND, 7, 0.30f, 0.31f, hexPoly(0.30f, 0.31f, 0.070f, 0.088f)),
             ShireNode(8, "Dunmarsh", ShireTerrain.MARSH, 5, 0.46f, 0.30f, hexPoly(0.46f, 0.30f, 0.072f, 0.088f)),
-            ShireNode(9, "Southport", ShireTerrain.COAST, 9, 0.30f, 0.15f, hexPoly(0.30f, 0.15f, 0.076f, 0.082f)),
-            ShireNode(10, "Goldharbor", ShireTerrain.COAST, 9, 0.58f, 0.16f, hexPoly(0.58f, 0.16f, 0.076f, 0.082f)),
-            ShireNode(11, "Dreadstone", ShireTerrain.HIGHLAND, 7, 0.66f, 0.78f, hexPoly(0.66f, 0.78f, 0.074f, 0.090f)),
-            ShireNode(12, "Frostford", ShireTerrain.HIGHLAND, 6, 0.82f, 0.76f, hexPoly(0.82f, 0.76f, 0.074f, 0.090f)),
-            ShireNode(13, "Vane's Reach", ShireTerrain.HEARTLAND, 7, 0.64f, 0.56f, hexPoly(0.64f, 0.56f, 0.072f, 0.088f)),
-            ShireNode(14, "Silverbrook", ShireTerrain.HEARTLAND, 6, 0.80f, 0.54f, hexPoly(0.80f, 0.54f, 0.072f, 0.088f)),
-            ShireNode(15, "Blackfen", ShireTerrain.MARSH, 6, 0.66f, 0.34f, hexPoly(0.66f, 0.34f, 0.072f, 0.088f)),
-            ShireNode(16, "Ravenmere", ShireTerrain.MARSH, 5, 0.82f, 0.34f, hexPoly(0.82f, 0.34f, 0.072f, 0.088f)),
-            ShireNode(17, "Eastwatch", ShireTerrain.COAST, 7, 0.76f, 0.16f, hexPoly(0.76f, 0.16f, 0.074f, 0.082f)),
+            ShireNode(9, "Southport", ShireTerrain.COAST, 9, 0.28f, 0.12f, hexPoly(0.28f, 0.12f, 0.076f, 0.082f)),
+            ShireNode(10, "Goldharbor", ShireTerrain.COAST, 9, 0.58f, 0.14f, hexPoly(0.58f, 0.14f, 0.076f, 0.082f)),
+            ShireNode(11, "Dreadstone", ShireTerrain.HIGHLAND, 7, 0.70f, 0.81f, hexPoly(0.70f, 0.81f, 0.074f, 0.090f)),
+            ShireNode(12, "Frostford", ShireTerrain.HIGHLAND, 6, 0.88f, 0.78f, hexPoly(0.88f, 0.78f, 0.074f, 0.090f)),
+            ShireNode(13, "Vane's Reach", ShireTerrain.HEARTLAND, 7, 0.66f, 0.57f, hexPoly(0.66f, 0.57f, 0.072f, 0.088f)),
+            ShireNode(14, "Silverbrook", ShireTerrain.HEARTLAND, 6, 0.86f, 0.55f, hexPoly(0.86f, 0.55f, 0.072f, 0.088f)),
+            ShireNode(15, "Blackfen", ShireTerrain.MARSH, 6, 0.68f, 0.33f, hexPoly(0.68f, 0.33f, 0.072f, 0.088f)),
+            ShireNode(16, "Ravenmere", ShireTerrain.MARSH, 5, 0.87f, 0.32f, hexPoly(0.87f, 0.32f, 0.072f, 0.088f)),
+            ShireNode(17, "Eastwatch", ShireTerrain.COAST, 7, 0.80f, 0.13f, hexPoly(0.80f, 0.13f, 0.074f, 0.082f)),
         ),
         edges = listOf(
             ShireEdge(0, 1, EdgeKind.BRIDGE),

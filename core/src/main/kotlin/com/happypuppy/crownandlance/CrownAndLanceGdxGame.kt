@@ -20,6 +20,11 @@ import com.happypuppy.crownandlance.render.CampaignMapRenderer
 import com.happypuppy.crownandlance.render.CrownSprites
 import com.happypuppy.crownandlance.render.RealmMapPixmapRenderer
 import com.happypuppy.crownandlance.render.VignetteRenderers
+import com.happypuppy.crownandlance.sim.ArcheryEngine
+import com.happypuppy.crownandlance.sim.ArcheryOutcome
+import com.happypuppy.crownandlance.sim.ArmyRoster
+import com.happypuppy.crownandlance.sim.BallistaEngine
+import com.happypuppy.crownandlance.sim.BallistaOutcome
 import com.happypuppy.crownandlance.sim.BattleOutcome
 import com.happypuppy.crownandlance.sim.BattlePreview
 import com.happypuppy.crownandlance.sim.CampaignEngine
@@ -31,6 +36,8 @@ import com.happypuppy.crownandlance.sim.Difficulty
 import com.happypuppy.crownandlance.sim.DiplomacyActionResultKind
 import com.happypuppy.crownandlance.sim.DiplomacySystem
 import com.happypuppy.crownandlance.sim.DuelHeight
+import com.happypuppy.crownandlance.sim.FieldBattleEngine
+import com.happypuppy.crownandlance.sim.FieldBattleOutcome
 import com.happypuppy.crownandlance.sim.GamePhase
 import com.happypuppy.crownandlance.sim.GameSettings
 import com.happypuppy.crownandlance.sim.HallOfFameEntry
@@ -39,9 +46,12 @@ import com.happypuppy.crownandlance.sim.JoustEngine
 import com.happypuppy.crownandlance.sim.JoustSubPhase
 import com.happypuppy.crownandlance.sim.JoustWager
 import com.happypuppy.crownandlance.sim.LordAiSystem
+import com.happypuppy.crownandlance.sim.MinigameKind
 import com.happypuppy.crownandlance.sim.RaidEngine
 import com.happypuppy.crownandlance.sim.RaidStage
 import com.happypuppy.crownandlance.sim.RealmMapCatalog
+import com.happypuppy.crownandlance.sim.Season
+import com.happypuppy.crownandlance.sim.ShireTerrain
 import com.happypuppy.crownandlance.sim.SiegeEngine
 import com.happypuppy.crownandlance.sim.SiegeOutcome
 import com.happypuppy.crownandlance.sim.SplitMix64
@@ -145,9 +155,27 @@ class CrownAndLanceGdxGame(
     private var siegeToShireId: Int = -1
     private var siegeResultCommitted = false
 
+    private var ballistaEngine: BallistaEngine? = null
+    private var ballistaFromShireId: Int = -1
+    private var ballistaToShireId: Int = -1
+    private var ballistaResultCommitted = false
+
+    private var fieldBattleEngine: FieldBattleEngine? = null
+    private var battleFromShireId: Int = -1
+    private var battleToShireId: Int = -1
+    private var battleResultCommitted = false
+
+    private var archeryEngine: ArcheryEngine? = null
+    private var archeryResultCommitted = false
+
+    private var quickPlayMode: Boolean = false
+
     private var vignetteRulesShownForJoust = false
     private var vignetteRulesShownForRaid = false
     private var vignetteRulesShownForSiege = false
+    private var vignetteRulesShownForBallista = false
+    private var vignetteRulesShownForBattle = false
+    private var vignetteRulesShownForArchery = false
     private var vignetteRulesTitle: String = ""
     private var vignetteRulesLines: List<String> = emptyList()
     private var vignetteResult: VignetteResultBanner? = null
@@ -184,6 +212,23 @@ class CrownAndLanceGdxGame(
     private val siegePowerMinus = HitRect(622f, 36f, 52f, 54f)
     private val siegePowerPlus = HitRect(682f, 36f, 52f, 54f)
     private val siegeLooseRect = HitRect(756f, 34f, 168f, 58f)
+
+    private val ballistaAimDownRect = HitRect(12f, 8f, 64f, 64f)
+    private val ballistaAimUpRect = HitRect(84f, 8f, 64f, 64f)
+    private val ballistaPierceRect = HitRect(160f, 8f, 196f, 64f)
+    private val ballistaFireRect = HitRect(764f, 8f, 184f, 64f)
+
+    private val battleOrderRects = listOf(
+        HitRect(88f, 8f, 140f, 64f),
+        HitRect(236f, 8f, 140f, 64f),
+        HitRect(384f, 8f, 140f, 64f),
+        HitRect(532f, 8f, 140f, 64f),
+    )
+    private val battleRallyRect = HitRect(782f, 8f, 166f, 64f)
+    private val battleRetreatRect = HitRect(12f, 8f, 64f, 64f)
+
+    private val archeryDrawFireRect = HitRect(728f, 12f, 220f, 72f)
+    private val archeryAimBox = HitRect(250f, 130f, 460f, 260f)
 
     override fun create() {
         camera = OrthographicCamera()
@@ -269,9 +314,28 @@ class CrownAndLanceGdxGame(
                 // 3. Active Gameplay / Vignette Touch
                 when (phase) {
                     GamePhase.REALM_MAP -> if (curCampaign != null) {
+                        val prevSelected = selectedShireId
                         inputController.onMapTouchDown(pointer, wx, wy, curCampaign) { shireId ->
-                            selectedShireId = shireId
-                            audio.playUiClick()
+                            val topo = RealmMapCatalog.topology(curCampaign.scale)
+                            val prevShire = prevSelected?.let { curCampaign.shires[it] }
+                            val tappedShire = curCampaign.shires[shireId]
+                            if (prevSelected != null &&
+                                prevSelected != shireId &&
+                                prevShire != null &&
+                                prevShire.owner == curCampaign.activeHouseId &&
+                                prevShire.garrison.totalUnits > 1 &&
+                                !curCampaign.actionTakenThisTurn &&
+                                topo.areAdjacent(prevSelected, shireId, curCampaign.season) &&
+                                tappedShire != null &&
+                                tappedShire.owner != curCampaign.activeHouseId
+                            ) {
+                                // Tap-to-attack: selecting an adjacent enemy shire selects it and highlights CTA
+                                selectedShireId = shireId
+                                audio.playUiClick()
+                            } else {
+                                selectedShireId = shireId
+                                audio.playUiClick()
+                            }
                         }
                     }
                     GamePhase.VIGNETTE_JOUST -> joustEngine?.let { je ->
@@ -305,9 +369,9 @@ class CrownAndLanceGdxGame(
                             pointer, wx, wy, se,
                             siegeLooseRect, siegeAngleMinus, siegeAnglePlus, siegePowerMinus, siegePowerPlus, siegeAmmoRects,
                             onFirePressed = {
-                                val gold = campaign?.activeHouse?.gold ?: 0
+                                val gold = if (quickPlayMode) 99 else (campaign?.activeHouse?.gold ?: 0)
                                 if (se.fire(gold)) {
-                                    deductSiegeSpecialAmmoGold(se.selectedAmmo.goldCost)
+                                    if (!quickPlayMode) deductSiegeSpecialAmmoGold(se.selectedAmmo.goldCost)
                                     audio.playSfx("catapult_loose")
                                     audio.haptic(HapticKind.SIEGE_IMPACT)
                                 } else {
@@ -315,6 +379,44 @@ class CrownAndLanceGdxGame(
                                 }
                             },
                             onAdjustClick = { audio.playSfx("catapult_creak", 0.7f, 80L) },
+                        )
+                    }
+                    GamePhase.VIGNETTE_BALLISTA -> ballistaEngine?.let { be ->
+                        inputController.onBallistaTouchDown(
+                            pointer, wx, wy, be,
+                            ballistaAimDownRect, ballistaAimUpRect, ballistaPierceRect, ballistaFireRect,
+                            onFire = {
+                                if (be.fire()) {
+                                    audio.playSfx("ballista_loose")
+                                    audio.haptic(HapticKind.SIEGE_IMPACT)
+                                    audio.addTrauma(0.20f)
+                                } else {
+                                    audio.playUiClick()
+                                }
+                            },
+                            onAdjust = { audio.playUiClick() },
+                        )
+                    }
+                    GamePhase.VIGNETTE_BATTLE -> fieldBattleEngine?.let { fbe ->
+                        inputController.onFieldBattleTouchDown(
+                            wx, wy, fbe,
+                            battleOrderRects, battleRallyRect, battleRetreatRect,
+                            onOrderChanged = {
+                                audio.playSfx("march_drums", 0.75f, 120L)
+                                audio.haptic(HapticKind.UI_TAP)
+                            },
+                            onRallyHorn = {
+                                audio.playSfx("battle_charge")
+                                audio.haptic(HapticKind.VICTORY)
+                                audio.addTrauma(0.35f)
+                            },
+                            onRetreat = { finishFieldBattleIfEnded() },
+                        )
+                    }
+                    GamePhase.VIGNETTE_ARCHERY -> archeryEngine?.let { ae ->
+                        inputController.onArcheryTouchDown(
+                            pointer, wx, wy, ae, archeryDrawFireRect, archeryAimBox,
+                            onDrawStart = { audio.playSfx("bow_draw", 0.8f, 140L) },
                         )
                     }
                     else -> Unit
@@ -346,6 +448,8 @@ class CrownAndLanceGdxGame(
                         }
                     }
                     GamePhase.VIGNETTE_SIEGE -> siegeEngine?.let { inputController.onSiegeTouchDragged(pointer, wx, wy, it) }
+                    GamePhase.VIGNETTE_BALLISTA -> ballistaEngine?.let { inputController.onBallistaTouchDragged(pointer, wx, wy, it) }
+                    GamePhase.VIGNETTE_ARCHERY -> archeryEngine?.let { inputController.onArcheryTouchDragged(pointer, wx, wy, it) }
                     else -> Unit
                 }
                 return true
@@ -364,6 +468,13 @@ class CrownAndLanceGdxGame(
                     }
                     GamePhase.VIGNETTE_RAID -> raidEngine?.let { inputController.onRaidTouchUp(pointer, it) }
                     GamePhase.VIGNETTE_SIEGE -> inputController.onSiegeTouchUp(pointer)
+                    GamePhase.VIGNETTE_BALLISTA -> inputController.onBallistaTouchUp(pointer)
+                    GamePhase.VIGNETTE_ARCHERY -> archeryEngine?.let { ae ->
+                        inputController.onArcheryTouchUp(pointer, ae) {
+                            audio.playSfx("arrow_loose")
+                            audio.haptic(HapticKind.JOUST_SPUR)
+                        }
+                    }
                     else -> Unit
                 }
                 return true
@@ -491,6 +602,15 @@ class CrownAndLanceGdxGame(
             GamePhase.VIGNETTE_SIEGE -> siegeEngine?.let { se ->
                 vignetteRenderers.renderSiege(batch, shapes, font, se, sceneDt, leftX, bottomY, worldW, worldH, siegeLooseRect, siegeAngleMinus, siegeAnglePlus, siegePowerMinus, siegePowerPlus, siegeAmmoRects)
             }
+            GamePhase.VIGNETTE_BALLISTA -> ballistaEngine?.let { be ->
+                vignetteRenderers.renderBallista(batch, shapes, font, be, leftX, bottomY, worldW, worldH, ballistaAimDownRect, ballistaAimUpRect, ballistaPierceRect, ballistaFireRect)
+            }
+            GamePhase.VIGNETTE_BATTLE -> fieldBattleEngine?.let { fbe ->
+                vignetteRenderers.renderFieldBattle(batch, shapes, font, fbe, leftX, bottomY, worldW, worldH, battleOrderRects, battleRallyRect, battleRetreatRect)
+            }
+            GamePhase.VIGNETTE_ARCHERY -> archeryEngine?.let { ae ->
+                vignetteRenderers.renderArchery(batch, shapes, font, ae, leftX, bottomY, worldW, worldH, archeryDrawFireRect, archeryAimBox)
+            }
             else -> Unit
         }
 
@@ -596,6 +716,49 @@ class CrownAndLanceGdxGame(
                     finishSiege()
                 }
             }
+            GamePhase.VIGNETTE_BALLISTA -> ballistaEngine?.let { be ->
+                val ev = be.step(dt)
+                if (ev.destroyedTarget) {
+                    audio.playSfx("ballista_hit")
+                    audio.addTrauma(0.38f)
+                    audio.haptic(HapticKind.SIEGE_IMPACT)
+                } else if (ev.hitTarget) {
+                    audio.playSfx("ballista_hit", 0.78f)
+                    audio.haptic(HapticKind.SWORD_HIT)
+                }
+                if (ev.gateDamaged) {
+                    audio.playSfx("boulder_wall_crash", 0.85f)
+                    audio.addTrauma(0.55f)
+                    audio.haptic(HapticKind.SIEGE_IMPACT)
+                }
+                if (be.outcome != BallistaOutcome.IN_PROGRESS && !ballistaResultCommitted) {
+                    finishBallista()
+                }
+            }
+            GamePhase.VIGNETTE_BATTLE -> fieldBattleEngine?.let { fbe ->
+                val ev = fbe.step(dt)
+                if (ev.clashOccurred) {
+                    audio.playSfx("sword_parry_clang", 0.55f, 400L)
+                }
+                if (fbe.outcome != FieldBattleOutcome.IN_PROGRESS && !battleResultCommitted) {
+                    finishFieldBattleIfEnded()
+                }
+            }
+            GamePhase.VIGNETTE_ARCHERY -> archeryEngine?.let { ae ->
+                val ring = ae.step(dt)
+                if (ring != null) {
+                    audio.playSfx("arrow_hit")
+                    if (ring == com.happypuppy.crownandlance.sim.ArcheryHitRing.BULLSEYE) {
+                        audio.playSfx("crowd_cheer", 0.75f)
+                        audio.haptic(HapticKind.VICTORY)
+                    } else {
+                        audio.haptic(HapticKind.UI_TAP)
+                    }
+                }
+                if (ae.outcome != ArcheryOutcome.IN_PROGRESS && !archeryResultCommitted) {
+                    finishArchery()
+                }
+            }
             else -> Unit
         }
     }
@@ -622,18 +785,20 @@ class CrownAndLanceGdxGame(
 
     private fun finishJoust() {
         val je = joustEngine ?: return
-        val cur = campaign ?: return
         joustResultCommitted = true
         val won = je.matchWon == true
-        val updated = CampaignEngine.applyJoustOutcome(
-            state = cur,
-            challenger = je.playerHouse,
-            rival = je.rivalHouse,
-            wager = je.wager,
-            challengerWon = won,
-            foulDisqualified = je.foulDisqualified,
-        )
-        updateCampaign(updated)
+        if (!quickPlayMode) {
+            val cur = campaign ?: return
+            val updated = CampaignEngine.applyJoustOutcome(
+                state = cur,
+                challenger = je.playerHouse,
+                rival = je.rivalHouse,
+                wager = je.wager,
+                challengerWon = won,
+                foulDisqualified = je.foulDisqualified,
+            )
+            updateCampaign(updated)
+        }
         vignetteResult = VignetteResultBanner(
             title = if (won) "TOURNAMENT VICTORY!" else if (je.foulDisqualified) "FOUL! DISQUALIFIED" else "UNHORSED IN THE LISTS",
             subtitle = je.lastRoundSummary?.message ?: "Tilt concluded.",
@@ -644,23 +809,25 @@ class CrownAndLanceGdxGame(
 
     private fun finishRaidIfEnded() {
         val re = raidEngine ?: return
-        val cur = campaign ?: return
         if (raidResultCommitted) return
         raidResultCommitted = true
         val caught = re.stage == RaidStage.COMPLETE_CAUGHT
         if (caught) audio.playSfx("alarm_bell") else audio.playSfx("victory_fanfare")
-        val updated = CampaignEngine.applyRaidOutcome(
-            state = cur,
-            raider = re.raiderHouse,
-            target = re.targetHouse,
-            goldLooted = re.goldLooted,
-            nobleRescued = re.captiveNobleRescued,
-            caughtByAlarm = caught,
-        )
-        updateCampaign(updated)
+        if (!quickPlayMode) {
+            val cur = campaign ?: return
+            val updated = CampaignEngine.applyRaidOutcome(
+                state = cur,
+                raider = re.raiderHouse,
+                target = re.targetHouse,
+                goldLooted = re.goldLooted,
+                nobleRescued = re.captiveNobleRescued,
+                caughtByAlarm = caught,
+            )
+            updateCampaign(updated)
+        }
         vignetteResult = VignetteResultBanner(
             title = if (caught) "CAUGHT BY THE GARRISON!" else "CASTLE VAULT PLUNDERED!",
-            subtitle = if (caught) "Alarm bells rang out; escaped empty-handed (-1 turn wounded)." else "Looted ${re.goldLooted}g" + if (re.captiveNobleRescued) " + Freed Noble (+1 Favor)!" else "!",
+            subtitle = if (caught) "Alarm bells rang out; escaped empty-handed." else "Looted ${re.goldLooted}g" + if (re.captiveNobleRescued) " + Freed Noble!" else "!",
             accentSuccess = !caught,
         )
         activeModal = ActiveModal.VIGNETTE_RESULT
@@ -677,11 +844,22 @@ class CrownAndLanceGdxGame(
 
     private fun finishSiege() {
         val se = siegeEngine ?: return
-        val cur = campaign ?: return
         if (siegeResultCommitted) return
         siegeResultCommitted = true
         val surrendered = se.outcome == SiegeOutcome.MORALE_SURRENDER
         val breached = se.isKeepBreached
+        if (quickPlayMode) {
+            val won = surrendered || breached
+            if (won) audio.playSfx("victory_fanfare")
+            vignetteResult = VignetteResultBanner(
+                title = if (surrendered) "KEEP SURRENDERS!" else if (breached) "FORTRESS BREACHED!" else "OUT OF AMMO",
+                subtitle = se.lastImpactMessage,
+                accentSuccess = won,
+            )
+            activeModal = ActiveModal.VIGNETTE_RESULT
+            return
+        }
+        val cur = campaign ?: return
         val res = CampaignEngine.marchAndResolve(
             state = cur,
             attackerHouse = cur.activeHouseId,
@@ -702,6 +880,111 @@ class CrownAndLanceGdxGame(
                 else -> "SIEGE REPULSED"
             },
             subtitle = res.battleOutcome?.summary ?: se.lastImpactMessage,
+            accentSuccess = won,
+        )
+        activeModal = ActiveModal.VIGNETTE_RESULT
+    }
+
+    private fun finishBallista() {
+        val be = ballistaEngine ?: return
+        if (ballistaResultCommitted) return
+        ballistaResultCommitted = true
+        val won = be.outcome == BallistaOutcome.VICTORY
+        if (won) audio.playSfx("victory_fanfare") else audio.playSfx("alarm_bell")
+        if (quickPlayMode) {
+            vignetteResult = VignetteResultBanner(
+                title = if (won) "BALLISTA VICTORY!" else "RAMPART BREACHED!",
+                subtitle = "Score ${be.score}  |  Accuracy ${be.accuracyPercent}%  |  Gate ${be.gateHp}%",
+                accentSuccess = won,
+            )
+            activeModal = ActiveModal.VIGNETTE_RESULT
+            return
+        }
+        val cur = campaign ?: return
+        val res = CampaignEngine.applyBallistaAttackOutcome(
+            state = cur,
+            attackerHouse = cur.activeHouseId,
+            fromShireId = ballistaFromShireId,
+            toShireId = ballistaToShireId,
+            victory = won,
+            gateHpRemaining = be.gateHp,
+            rng = rng,
+        )
+        updateCampaign(res.state)
+        vignetteResult = VignetteResultBanner(
+            title = if (won) "BALLISTA ASSAULT VICTORIOUS!" else "ASSAULT REPULSED",
+            subtitle = res.message,
+            accentSuccess = won,
+        )
+        activeModal = ActiveModal.VIGNETTE_RESULT
+    }
+
+    private fun finishFieldBattleIfEnded() {
+        val fbe = fieldBattleEngine ?: return
+        if (battleResultCommitted) return
+        battleResultCommitted = true
+        val won = fbe.outcome == FieldBattleOutcome.VICTORY
+        if (won) audio.playSfx("victory_fanfare") else audio.playSfx("march_drums")
+        if (quickPlayMode) {
+            vignetteResult = VignetteResultBanner(
+                title = when (fbe.outcome) {
+                    FieldBattleOutcome.VICTORY -> "FIELD VICTORY!"
+                    FieldBattleOutcome.RETREATED -> "ORDERED RETREAT"
+                    else -> "ARMY DEFEATED"
+                },
+                subtitle = fbe.lastFeedback,
+                accentSuccess = won,
+            )
+            activeModal = ActiveModal.VIGNETTE_RESULT
+            return
+        }
+        val cur = campaign ?: return
+        val res = CampaignEngine.applyFieldBattleOutcome(
+            state = cur,
+            attackerHouse = cur.activeHouseId,
+            fromShireId = battleFromShireId,
+            toShireId = battleToShireId,
+            outcome = fbe.outcome,
+            survivingRatio = fbe.survivingAttackerRatio(),
+            rng = rng,
+        )
+        updateCampaign(res.state)
+        vignetteResult = VignetteResultBanner(
+            title = when (fbe.outcome) {
+                FieldBattleOutcome.VICTORY -> "SHIRE CAPTURED!"
+                FieldBattleOutcome.RETREATED -> "ARMY WITHDREW"
+                else -> "DEFEAT ON THE FIELD"
+            },
+            subtitle = res.message,
+            accentSuccess = won,
+        )
+        activeModal = ActiveModal.VIGNETTE_RESULT
+    }
+
+    private fun finishArchery() {
+        val ae = archeryEngine ?: return
+        if (archeryResultCommitted) return
+        archeryResultCommitted = true
+        val won = ae.outcome == ArcheryOutcome.VICTORY
+        if (won) audio.playSfx("victory_fanfare") else audio.playSfx("crowd_cheer")
+        val gold = ae.goldPurseEarned()
+        val fame = ae.fameEarned()
+        if (!quickPlayMode) {
+            val cur = campaign ?: return
+            val updated = CampaignEngine.applyArcheryOutcome(
+                state = cur,
+                archer = cur.activeHouseId,
+                goldEarned = gold,
+                fameEarned = fame,
+                score = ae.totalScore,
+                wonContest = won,
+            )
+            updateCampaign(updated)
+        }
+        vignetteResult = VignetteResultBanner(
+            title = if (won) "ARCHERY CHAMPION!" else "ARCHERY CONTEST COMPLETE",
+            subtitle = "Final Score: ${ae.totalScore} / ${ae.targetWinScore}" +
+                if (!quickPlayMode) "  (+${gold}g" + (if (fame > 0) ", +${fame} Fame)" else ")") else "",
             accentSuccess = won,
         )
         activeModal = ActiveModal.VIGNETTE_RESULT
@@ -730,6 +1013,10 @@ class CrownAndLanceGdxGame(
                 phase = GamePhase.CAMPAIGN_SETUP
                 activeModal = ActiveModal.NONE
             }
+            HudAction.OpenMinigameHub -> {
+                activeModal = ActiveModal.MINIGAME_HUB
+            }
+            is HudAction.LaunchQuickMinigame -> launchQuickPlayMinigame(action.kind)
             HudAction.OpenHallOfFame -> activeModal = ActiveModal.HALL_OF_FAME
             HudAction.OpenSettings -> applyNav(NavigationResult(GameFlowController.openSettings(navState())))
             HudAction.OpenAbout -> applyNav(NavigationResult(GameFlowController.openAbout(navState())))
@@ -781,7 +1068,7 @@ class CrownAndLanceGdxGame(
                 applyNav(NavigationResult(GameFlowController.openModal(navState(), action.modal)))
             }
             HudAction.CloseModal -> {
-                applyNav(GameFlowController.closeModal(navState(), campaign != null))
+                applyNav(GameFlowController.closeModal(navState(), campaign != null || quickPlayMode))
                 pendingBattlePrompt = null
             }
             is HudAction.Recruit -> {
@@ -853,6 +1140,7 @@ class CrownAndLanceGdxGame(
                     activeModal = ActiveModal.NONE
                     return
                 }
+                quickPlayMode = false
                 joustEngine = JoustEngine(cur.activeHouseId, action.rival, action.wager, cur.season, rng.nextLong())
                 joustWagerTarget = action.rival
                 joustResultCommitted = false
@@ -882,6 +1170,7 @@ class CrownAndLanceGdxGame(
                     activeModal = ActiveModal.NONE
                     return
                 }
+                quickPlayMode = false
                 val targetShire = cur.shires.values.firstOrNull { it.owner == action.rival && it.hasKeep }
                     ?: cur.shires.values.firstOrNull { it.owner == action.rival }
                 val tHouse = cur.houses.getValue(action.rival)
@@ -910,29 +1199,27 @@ class CrownAndLanceGdxGame(
                     activeModal = ActiveModal.NONE
                 }
             }
+            HudAction.StartArchery -> {
+                val cur = campaign ?: return
+                if (cur.actionTakenThisTurn) {
+                    showBanner("Turn action already taken. Tap END TURN.")
+                    activeModal = ActiveModal.NONE
+                    return
+                }
+                launchArcheryVignette(cur.activeHouseId, cur.season, cur.difficulty, quickPlay = false)
+            }
             is HudAction.ConfirmMarch -> {
                 val cur = campaign ?: return
                 activeModal = ActiveModal.NONE
                 pendingBattlePrompt = null
-                val res = CampaignEngine.marchAndResolve(cur, cur.activeHouseId, action.fromShireId, action.toShireId, rng)
-                updateCampaign(res.state)
-                lastBattleOutcome = res.battleOutcome
-                if (res.battleOutcome?.attackerWon == true) {
-                    audio.playSfx("victory_fanfare")
-                    audio.haptic(HapticKind.VICTORY)
-                } else {
-                    audio.playSfx("march_drums")
-                }
-                if (res.state.victory != null) {
-                    phase = GamePhase.CORONATION
-                } else if (res.battleOutcome != null) {
-                    activeModal = ActiveModal.BATTLE_RESULT
-                }
+                launchFieldBattleVignette(action.fromShireId, action.toShireId)
             }
             is HudAction.LaunchSiege -> launchSiegeVignette(action.fromShireId, action.toShireId)
+            is HudAction.LaunchBallista -> launchBallistaVignette(action.fromShireId, action.toShireId)
+            is HudAction.LaunchFieldBattle -> launchFieldBattleVignette(action.fromShireId, action.toShireId)
             HudAction.EndTurn -> endCurrentTurnAndRunAi()
             HudAction.ResumeFromPause -> {
-                applyNav(NavigationResult(GameFlowController.resumeFromPause(navState(), campaign != null)))
+                applyNav(NavigationResult(GameFlowController.resumeFromPause(navState(), campaign != null || quickPlayMode)))
             }
             HudAction.SaveAndQuitToTitle -> {
                 commitSaveSnapshot()
@@ -953,7 +1240,14 @@ class CrownAndLanceGdxGame(
             HudAction.RateApp -> bridge.onRateApp()
             HudAction.DismissVignetteRules -> activeModal = ActiveModal.NONE
             HudAction.DismissVignetteResult -> {
-                applyNav(GameFlowController.dismissVignetteResult(campaign?.victory != null))
+                if (quickPlayMode) {
+                    quickPlayMode = false
+                    clearAllVignetteEngines()
+                    phase = GamePhase.TITLE
+                    activeModal = ActiveModal.MINIGAME_HUB
+                } else {
+                    applyNav(GameFlowController.dismissVignetteResult(campaign?.victory != null))
+                }
             }
             HudAction.RaidTapParryHigh -> raidEngine?.attemptDirectionalParry(DuelHeight.HIGH)
             HudAction.RaidTapParryMid -> raidEngine?.attemptDirectionalParry(DuelHeight.MID)
@@ -973,22 +1267,62 @@ class CrownAndLanceGdxGame(
             showBanner(res.message)
             return
         }
-        val fromShire = cur.shires.getValue(fromId)
-        if (toShire.hasKeep && toShire.owner != null && fromShire.garrison.catapults > 0) {
-            launchSiegeVignette(fromId, toId)
-            return
+        when (CampaignEngine.attackMinigameFor(cur, fromId, toId)) {
+            MinigameKind.SIEGE -> launchSiegeVignette(fromId, toId)
+            MinigameKind.BALLISTA -> launchBallistaVignette(fromId, toId)
+            else -> launchFieldBattleVignette(fromId, toId)
         }
-        val preview = CampaignEngine.computeBattlePreview(cur, cur.activeHouseId, fromId, toId)
-        if (settings.confirmActions) {
-            pendingBattlePrompt = PendingBattlePrompt(fromId, toId, preview)
-            activeModal = ActiveModal.BATTLE_CONFIRM
-        } else {
-            handleHudAction(HudAction.ConfirmMarch(fromId, toId))
+    }
+
+    private fun launchQuickPlayMinigame(kind: MinigameKind) {
+        quickPlayMode = true
+        when (kind) {
+            MinigameKind.JOUST -> {
+                joustEngine = JoustEngine(HouseId.ASHFORD, HouseId.DEVANE, JoustWager.FAME, Season.SUMMER, rng.nextLong())
+                joustWagerTarget = HouseId.DEVANE
+                joustResultCommitted = false
+                phase = GamePhase.VIGNETTE_JOUST
+                activeModal = ActiveModal.NONE
+            }
+            MinigameKind.BALLISTA -> {
+                ballistaEngine = BallistaEngine(Season.SPRING, Difficulty.KNIGHT, isFortressDefense = true, seed = rng.nextLong())
+                ballistaResultCommitted = false
+                phase = GamePhase.VIGNETTE_BALLISTA
+                activeModal = ActiveModal.NONE
+            }
+            MinigameKind.SIEGE -> {
+                siegeEngine = SiegeEngine(catapultCount = 2, season = Season.AUTUMN, defenderGarrisonCount = 10, seed = rng.nextLong())
+                siegeResultCommitted = false
+                phase = GamePhase.VIGNETTE_SIEGE
+                activeModal = ActiveModal.NONE
+            }
+            MinigameKind.RAID -> {
+                raidEngine = RaidEngine(HouseId.ASHFORD, HouseId.BLACKFEN, targetHasKeep = true, targetTreasury = 60, season = Season.AUTUMN, hasScout = true, vaultGuideActive = false, seed = rng.nextLong())
+                raidResultCommitted = false
+                phase = GamePhase.VIGNETTE_RAID
+                activeModal = ActiveModal.NONE
+            }
+            MinigameKind.BATTLE -> {
+                fieldBattleEngine = FieldBattleEngine(
+                    attackerHouse = HouseId.ASHFORD,
+                    defenderHouse = HouseId.DREADSTONE,
+                    initialAttackerArmy = ArmyRoster(footmen = 12, knights = 3),
+                    initialDefenderArmy = ArmyRoster(footmen = 12, knights = 2),
+                    terrain = ShireTerrain.HEARTLAND,
+                    difficulty = Difficulty.KNIGHT,
+                    seed = rng.nextLong(),
+                )
+                battleResultCommitted = false
+                phase = GamePhase.VIGNETTE_BATTLE
+                activeModal = ActiveModal.NONE
+            }
+            MinigameKind.ARCHERY -> launchArcheryVignette(HouseId.ASHFORD, Season.SPRING, Difficulty.KNIGHT, quickPlay = true)
         }
     }
 
     private fun launchSiegeVignette(fromId: Int, toId: Int) {
         val cur = campaign ?: return
+        quickPlayMode = false
         val fromShire = cur.shires.getValue(fromId)
         val toShire = cur.shires.getValue(toId)
         siegeFromShireId = fromId
@@ -1005,7 +1339,7 @@ class CrownAndLanceGdxGame(
             vignetteRulesShownForSiege = true
             vignetteRulesTitle = "FORTRESS SIEGE"
             vignetteRulesLines = listOf(
-                "1. Drag across open sky or tap -1/+1 Angle and -5/+5 Power steppers.",
+                "1. Drag across open sky or tap -/+ Angle and Power buttons.",
                 "2. Check Wind Banner & previous-shot ghost dot; pick Boulder, Fire Pot, or Morale.",
                 "3. Tap LOOSE! to breach the Stone Keep or break Garrison Morale!",
             )
@@ -1013,6 +1347,100 @@ class CrownAndLanceGdxGame(
         } else {
             activeModal = ActiveModal.NONE
         }
+    }
+
+    private fun launchBallistaVignette(fromId: Int, toId: Int) {
+        val cur = campaign ?: return
+        quickPlayMode = false
+        ballistaFromShireId = fromId
+        ballistaToShireId = toId
+        ballistaEngine = BallistaEngine(
+            season = cur.season,
+            difficulty = cur.difficulty,
+            isFortressDefense = false,
+            seed = rng.nextLong(),
+        )
+        ballistaResultCommitted = false
+        phase = GamePhase.VIGNETTE_BALLISTA
+        if (!vignetteRulesShownForBallista) {
+            vignetteRulesShownForBallista = true
+            vignetteRulesTitle = "BALLISTA ATTACK"
+            vignetteRulesLines = listOf(
+                "1. Drag anywhere on the field (or tap Up/Down) to aim the heavy torsion ballista.",
+                "2. Tap FIRE! to loose fast iron bolts. Arm IRON PIERCE to skewer two foes at once!",
+                "3. Shatter advancing Shield Vanguards, Battering Rams, and Archer Towers before the gate falls!",
+            )
+            activeModal = ActiveModal.VIGNETTE_RULES
+        } else {
+            activeModal = ActiveModal.NONE
+        }
+    }
+
+    private fun launchFieldBattleVignette(fromId: Int, toId: Int) {
+        val cur = campaign ?: return
+        quickPlayMode = false
+        val topo = RealmMapCatalog.topology(cur.scale)
+        val fromShire = cur.shires.getValue(fromId)
+        val toShire = cur.shires.getValue(toId)
+        battleFromShireId = fromId
+        battleToShireId = toId
+        fieldBattleEngine = FieldBattleEngine(
+            attackerHouse = cur.activeHouseId,
+            defenderHouse = toShire.owner,
+            initialAttackerArmy = ArmyRoster(
+                footmen = (fromShire.garrison.footmen - 1).coerceAtLeast(1),
+                knights = fromShire.garrison.knights,
+                catapults = fromShire.garrison.catapults,
+            ),
+            initialDefenderArmy = toShire.garrison,
+            terrain = topo.node(toId).terrain,
+            difficulty = cur.difficulty,
+            seed = rng.nextLong(),
+        )
+        battleResultCommitted = false
+        phase = GamePhase.VIGNETTE_BATTLE
+        if (!vignetteRulesShownForBattle) {
+            vignetteRulesShownForBattle = true
+            vignetteRulesTitle = "FIELD BATTLE"
+            vignetteRulesLines = listOf(
+                "1. Watch the enemy order banner and pick the counter: CHARGE > VOLLEY > FLANK > SHIELD > CHARGE.",
+                "2. Countering enemy formations boosts troop power and fills your golden RALLY HORN faster.",
+                "3. Sound RALLY! to surge your knights forward and break the enemy line!",
+            )
+            activeModal = ActiveModal.VIGNETTE_RULES
+        } else {
+            activeModal = ActiveModal.NONE
+        }
+    }
+
+    private fun launchArcheryVignette(house: HouseId, season: Season, difficulty: Difficulty, quickPlay: Boolean) {
+        quickPlayMode = quickPlay
+        archeryEngine = ArcheryEngine(house, season, difficulty, rng.nextLong())
+        archeryResultCommitted = false
+        phase = GamePhase.VIGNETTE_ARCHERY
+        if (!quickPlay && !vignetteRulesShownForArchery) {
+            vignetteRulesShownForArchery = true
+            vignetteRulesTitle = "ROYAL ARCHERY CONTEST"
+            vignetteRulesLines = listOf(
+                "1. Drag on the target range to aim your longbow reticule against breath sway.",
+                "2. Compensate for the Wind Banner, hold HOLD DRAW into the gold band, then release to loose!",
+                "3. Score across 3 ranges (including a moving target!) to win Gold and Fame!",
+            )
+            activeModal = ActiveModal.VIGNETTE_RULES
+        } else {
+            activeModal = ActiveModal.NONE
+        }
+    }
+
+    private fun clearAllVignetteEngines() {
+        vignetteResult = null
+        joustEngine = null
+        raidEngine = null
+        siegeEngine = null
+        ballistaEngine = null
+        fieldBattleEngine = null
+        archeryEngine = null
+        pendingBattlePrompt = null
     }
 
     private fun endCurrentTurnAndRunAi() {
@@ -1032,8 +1460,9 @@ class CrownAndLanceGdxGame(
         if (cur.victory != null) {
             phase = GamePhase.CORONATION
             audio.playSfx("victory_fanfare")
-        } else if (!cur.pendingPrivacyCurtain && !settings.autoFastForwardAi) {
-            activeModal = ActiveModal.TURN_SUMMARY
+        } else if (!cur.pendingPrivacyCurtain) {
+            val latest = cur.turnLog.lastOrNull() ?: "Year ${cur.turnNumber} ${cur.season.displayName}"
+            showBanner(latest)
         }
     }
 
@@ -1098,16 +1527,21 @@ class CrownAndLanceGdxGame(
         phaseBeforePause = res.state.phaseBeforePause
         activeModal = res.state.activeModal
         modalBeforePause = res.state.modalBeforePause
+        val wasQuickPlay = quickPlayMode
         if (res.clearVignetteEngines) {
-            vignetteResult = null
-            joustEngine = null
-            raidEngine = null
-            siegeEngine = null
-            pendingBattlePrompt = null
+            clearAllVignetteEngines()
         }
         if (res.dismissVignetteResult) {
-            val cur = campaign
-            phase = if (cur?.victory != null) GamePhase.CORONATION else GamePhase.REALM_MAP
+            if (wasQuickPlay) {
+                quickPlayMode = false
+                phase = GamePhase.TITLE
+                activeModal = ActiveModal.MINIGAME_HUB
+            } else {
+                val cur = campaign
+                phase = if (cur?.victory != null) GamePhase.CORONATION else GamePhase.REALM_MAP
+            }
+        } else if (res.clearVignetteEngines) {
+            quickPlayMode = false
         }
         if (res.stopLoops) {
             audio.stopLoops()
@@ -1118,7 +1552,7 @@ class CrownAndLanceGdxGame(
     }
 
     private fun handleBackKey() {
-        applyNav(GameFlowController.handleBackKey(navState(), campaign != null))
+        applyNav(GameFlowController.handleBackKey(navState(), campaign != null || quickPlayMode))
     }
 
     override fun pause() {
@@ -1215,6 +1649,23 @@ class CrownAndLanceGdxGame(
         siegePowerMinus.set(sl.powerMinus)
         siegePowerPlus.set(sl.powerPlus)
         siegeLooseRect.set(sl.loose)
+
+        val bl = VignetteLayoutCalculator.computeBallista(leftX, bottomY, worldW, worldH, safe)
+        ballistaAimDownRect.set(bl.aimDown)
+        ballistaAimUpRect.set(bl.aimUp)
+        ballistaPierceRect.set(bl.pierceToggle)
+        ballistaFireRect.set(bl.fireBtn)
+
+        val fbl = VignetteLayoutCalculator.computeFieldBattle(leftX, bottomY, worldW, worldH, safe)
+        for (i in 0 until battleOrderRects.size) {
+            battleOrderRects[i].set(fbl.orders[i])
+        }
+        battleRallyRect.set(fbl.rallyBtn)
+        battleRetreatRect.set(fbl.retreatBtn)
+
+        val al = VignetteLayoutCalculator.computeArchery(leftX, bottomY, worldW, worldH, safe)
+        archeryDrawFireRect.set(al.drawFireBtn)
+        archeryAimBox.set(al.aimBox)
     }
 
     companion object {

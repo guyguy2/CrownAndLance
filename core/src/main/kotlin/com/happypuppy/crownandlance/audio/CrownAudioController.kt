@@ -164,7 +164,9 @@ class CrownAudioController(
                 GamePhase.REALM_MAP, GamePhase.PASS_CURTAIN, GamePhase.TURN_SUMMARY -> MusicTrackId.REALM_STRATEGY
                 GamePhase.VIGNETTE_JOUST -> MusicTrackId.JOUST_TOURNEY
                 GamePhase.VIGNETTE_RAID -> MusicTrackId.RAID_STEALTH
-                GamePhase.VIGNETTE_SIEGE -> MusicTrackId.SIEGE_ASSAULT
+                GamePhase.VIGNETTE_SIEGE, GamePhase.VIGNETTE_BALLISTA -> MusicTrackId.SIEGE_ASSAULT
+                GamePhase.VIGNETTE_BATTLE -> MusicTrackId.JOUST_TOURNEY
+                GamePhase.VIGNETTE_ARCHERY -> MusicTrackId.REALM_STRATEGY
                 GamePhase.PAUSED -> MusicTrackId.REALM_STRATEGY
             }
             backend.playMusic(target, 0.36f)
@@ -173,8 +175,8 @@ class CrownAudioController(
         }
 
         if (soundEnabled) {
-            setLoopState("gallop_loop", phase == GamePhase.VIGNETTE_JOUST && joustCharging, 0.42f)
-            setLoopState("torch_wind_loop", (phase == GamePhase.VIGNETTE_RAID && raidActive) || phase == GamePhase.VIGNETTE_SIEGE, 0.30f)
+            setLoopState("gallop_loop", (phase == GamePhase.VIGNETTE_JOUST && joustCharging) || phase == GamePhase.VIGNETTE_BATTLE, 0.36f)
+            setLoopState("torch_wind_loop", (phase == GamePhase.VIGNETTE_RAID && raidActive) || phase == GamePhase.VIGNETTE_SIEGE || phase == GamePhase.VIGNETTE_BALLISTA, 0.28f)
         } else {
             stopLoops()
         }
@@ -285,6 +287,12 @@ class CrownAudioController(
             "boulder_wall_crash",
             "firepot_whoosh",
             "wall_collapse",
+            "ballista_loose",
+            "ballista_hit",
+            "bow_draw",
+            "arrow_loose",
+            "arrow_hit",
+            "battle_charge",
             "ui_click",
         )
 

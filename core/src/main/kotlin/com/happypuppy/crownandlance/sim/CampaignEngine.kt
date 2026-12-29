@@ -761,6 +761,146 @@ object CampaignEngine {
         )
     }
 
+    fun attackMinigameFor(state: CampaignState, fromShireId: Int, toShireId: Int): MinigameKind {
+        val topo = RealmMapCatalog.topology(state.scale)
+        val from = state.shires[fromShireId] ?: return MinigameKind.BATTLE
+        val to = state.shires[toShireId] ?: return MinigameKind.BATTLE
+        val targetNode = topo.node(toShireId)
+        val edgeKind = topo.edgeKind(fromShireId, toShireId)
+        return when {
+            to.hasKeep && to.owner != null && from.garrison.catapults > 0 -> MinigameKind.SIEGE
+            to.hasKeep && to.owner != null -> MinigameKind.BALLISTA
+            edgeKind == EdgeKind.BRIDGE || targetNode.terrain == ShireTerrain.HIGHLAND || targetNode.terrain == ShireTerrain.COAST -> MinigameKind.BALLISTA
+            else -> MinigameKind.BATTLE
+        }
+    }
+
+    fun applyArcheryOutcome(
+        state: CampaignState,
+        archer: HouseId,
+        goldEarned: Int,
+        fameEarned: Int,
+        score: Int,
+        wonContest: Boolean,
+    ): CampaignState {
+        val houses = state.houses.toMutableMap()
+        val house = houses.getValue(archer)
+        houses[archer] = house.copy(
+            gold = house.gold + goldEarned.coerceAtLeast(0),
+            fame = house.fame + fameEarned.coerceAtLeast(0),
+        )
+        val msg = if (wonContest) {
+            "${archer.lordName} wins the Royal Archery Contest ($score pts: +${goldEarned}g, +${fameEarned} Fame)!"
+        } else {
+            "${archer.lordName} competes in Royal Archery ($score pts: +${goldEarned}g)."
+        }
+        return evaluateVictory(
+            state.copy(
+                houses = houses,
+                actionTakenThisTurn = true,
+                turnLog = state.turnLog + msg,
+            ),
+        )
+    }
+
+    fun applyBallistaAttackOutcome(
+        state: CampaignState,
+        attackerHouse: HouseId,
+        fromShireId: Int,
+        toShireId: Int,
+        victory: Boolean,
+        gateHpRemaining: Int,
+        rng: SplitMix64,
+    ): CampaignMutationResult {
+        if (!victory) {
+            // Repulsed at the bridgehead: minor attacker losses, shire stays with defender
+            val fromShire = state.shires.getValue(fromShireId)
+            val lostFoot = (fromShire.garrison.footmen * 0.25f).toInt().coerceAtMost((fromShire.garrison.footmen - 1).coerceAtLeast(0))
+            val shires = state.shires.toMutableMap()
+            shires[fromShireId] = fromShire.copy(
+                garrison = fromShire.garrison.copy(footmen = (fromShire.garrison.footmen - lostFoot).coerceAtLeast(1)),
+            )
+            val topo = RealmMapCatalog.topology(state.scale)
+            val msg = "${attackerHouse.displayName}'s ballista assault on ${topo.node(toShireId).name} was repulsed."
+            val updated = state.copy(
+                shires = shires,
+                actionTakenThisTurn = true,
+                turnLog = state.turnLog + msg,
+            )
+            return CampaignMutationResult(updated, true, msg)
+        }
+        val bonusGold = (gateHpRemaining / 10).coerceIn(2, 10)
+        val res = marchAndResolve(
+            state = state,
+            attackerHouse = attackerHouse,
+            fromShireId = fromShireId,
+            toShireId = toShireId,
+            rng = rng,
+            keepBreached = true,
+            defenderMoraleSurrendered = true,
+        )
+        val houses = res.state.houses.toMutableMap()
+        val h = houses.getValue(attackerHouse)
+        houses[attackerHouse] = h.copy(gold = h.gold + bonusGold)
+        val updated = evaluateVictory(res.state.copy(houses = houses))
+        return res.copy(state = updated, message = "${res.message} (+${bonusGold}g spoils)")
+    }
+
+    fun applyFieldBattleOutcome(
+        state: CampaignState,
+        attackerHouse: HouseId,
+        fromShireId: Int,
+        toShireId: Int,
+        outcome: FieldBattleOutcome,
+        survivingRatio: Float,
+        rng: SplitMix64,
+    ): CampaignMutationResult {
+        val topo = RealmMapCatalog.topology(state.scale)
+        if (outcome == FieldBattleOutcome.VICTORY) {
+            val res = marchAndResolve(
+                state = state,
+                attackerHouse = attackerHouse,
+                fromShireId = fromShireId,
+                toShireId = toShireId,
+                rng = rng,
+                keepBreached = false,
+                defenderMoraleSurrendered = true,
+            )
+            // Scale surviving attackers cleanly by battle performance
+            val fromOrig = state.shires.getValue(fromShireId)
+            val shires = res.state.shires.toMutableMap()
+            val captured = shires.getValue(toShireId)
+            val keptFoot = ((fromOrig.garrison.footmen - 1).coerceAtLeast(1) * survivingRatio).toInt().coerceAtLeast(1)
+            val keptKnights = (fromOrig.garrison.knights * survivingRatio).toInt().coerceAtLeast(0)
+            shires[toShireId] = captured.copy(
+                garrison = ArmyRoster(keptFoot, keptKnights, fromOrig.garrison.catapults),
+            )
+            val updated = evaluateVictory(res.state.copy(shires = shires))
+            return res.copy(state = updated)
+        }
+        val fromShire = state.shires.getValue(fromShireId)
+        val keepFactor = if (outcome == FieldBattleOutcome.RETREATED) survivingRatio.coerceIn(0.45f, 0.90f) else 0.35f
+        val shires = state.shires.toMutableMap()
+        shires[fromShireId] = fromShire.copy(
+            garrison = ArmyRoster(
+                footmen = (fromShire.garrison.footmen * keepFactor).toInt().coerceAtLeast(1),
+                knights = (fromShire.garrison.knights * keepFactor).toInt().coerceAtLeast(0),
+                catapults = fromShire.garrison.catapults,
+            ),
+        )
+        val msg = if (outcome == FieldBattleOutcome.RETREATED) {
+            "${attackerHouse.displayName} withdrew from ${topo.node(toShireId).name} in good order."
+        } else {
+            "${attackerHouse.displayName} was defeated on the field at ${topo.node(toShireId).name}."
+        }
+        val updated = state.copy(
+            shires = shires,
+            actionTakenThisTurn = true,
+            turnLog = state.turnLog + msg,
+        )
+        return CampaignMutationResult(updated, true, msg)
+    }
+
     fun evaluateVictory(state: CampaignState): CampaignState {
         if (state.victory != null) return state
         val totalShires = state.shires.size
