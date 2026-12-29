@@ -1,6 +1,5 @@
 package com.happypuppy.crownandlance.input
 
-import com.happypuppy.crownandlance.render.RealmMapPixmapRenderer
 import com.happypuppy.crownandlance.sim.ArcheryEngine
 import com.happypuppy.crownandlance.sim.BallistaBoltKind
 import com.happypuppy.crownandlance.sim.BallistaEngine
@@ -16,6 +15,7 @@ import com.happypuppy.crownandlance.sim.RealmMapCatalog
 import com.happypuppy.crownandlance.sim.SiegeAmmoType
 import com.happypuppy.crownandlance.sim.SiegeEngine
 import com.happypuppy.crownandlance.ui.HitRect
+import com.happypuppy.crownandlance.ui.RealmMapLayout
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -74,13 +74,19 @@ class CrownInputController {
         archeryDrawPointer = -1
     }
 
-    fun hitTestShire(state: CampaignState, wx: Float, wy: Float, radius: Float = 44f): Int? {
+    fun hitTestShire(
+        state: CampaignState,
+        wx: Float,
+        wy: Float,
+        mapLayout: RealmMapLayout,
+        radius: Float = 44f,
+    ): Int? {
         val topo = RealmMapCatalog.topology(state.scale)
         var bestId: Int? = null
         var bestDist = radius
         for (node in topo.nodes) {
-            val nx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
-            val ny = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val nx = mapLayout.mapToWorldX(node.centerX)
+            val ny = mapLayout.mapToWorldY(node.centerY)
             val d = hypot(wx - nx, wy - ny)
             if (d <= bestDist) {
                 bestDist = d
@@ -95,9 +101,10 @@ class CrownInputController {
         wx: Float,
         wy: Float,
         state: CampaignState,
+        mapLayout: RealmMapLayout,
         onShireSelected: (Int) -> Unit,
     ): Boolean {
-        val hit = hitTestShire(state, wx, wy) ?: return false
+        val hit = hitTestShire(state, wx, wy, mapLayout) ?: return false
         onShireSelected(hit)
         val shire = state.shires.getValue(hit)
         if (shire.owner == state.activeHouseId && !state.actionTakenThisTurn && shire.garrison.totalUnits > 1) {
@@ -108,10 +115,16 @@ class CrownInputController {
         return true
     }
 
-    fun onMapTouchDragged(pointer: Int, wx: Float, wy: Float, state: CampaignState): Boolean {
+    fun onMapTouchDragged(
+        pointer: Int,
+        wx: Float,
+        wy: Float,
+        state: CampaignState,
+        mapLayout: RealmMapLayout,
+    ): Boolean {
         if (pointer != mapDragPointer || mapDragOriginShire == null) return false
         val origin = mapDragOriginShire!!
-        val hit = hitTestShire(state, wx, wy, radius = 48f)
+        val hit = hitTestShire(state, wx, wy, mapLayout, radius = 48f)
         val topo = RealmMapCatalog.topology(state.scale)
         mapDragTargetShire = if (hit != null && hit != origin && topo.areAdjacent(origin, hit, state.season)) {
             hit

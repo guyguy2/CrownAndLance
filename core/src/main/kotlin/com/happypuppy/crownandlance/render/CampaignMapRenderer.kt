@@ -17,6 +17,7 @@ import com.happypuppy.crownandlance.sim.RealmMapCatalog
 import com.happypuppy.crownandlance.sim.Season
 import com.happypuppy.crownandlance.ui.GameUiPalette
 import com.happypuppy.crownandlance.ui.GameUiPrimitives
+import com.happypuppy.crownandlance.ui.RealmMapLayout
 import com.happypuppy.crownandlance.ui.UiTypography
 import java.util.EnumMap
 import kotlin.math.atan2
@@ -45,6 +46,8 @@ class CampaignMapRenderer(
     private val reinforceRingColor = Color(0.204f, 0.827f, 0.600f, 0.34f)
     private val medallionFill = Color(0.067f, 0.094f, 0.173f, 0.94f)
     private val neutralRing = Color(0.580f, 0.639f, 0.722f, 0.92f)
+    private val oceanDeepColor = Color(0.039f, 0.082f, 0.165f, 1f)
+    private val oceanWaveColor = Color(0.055f, 0.115f, 0.220f, 1f)
     private val targetNeighborFlags = BooleanArray(32)
     private val targetNeighborMinigame = arrayOfNulls<MinigameKind>(32)
 
@@ -59,8 +62,13 @@ class CampaignMapRenderer(
         marchPreview: BattlePreview?,
         highContrastBorders: Boolean,
         pulseTime: Float,
+        mapLayout: RealmMapLayout,
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
     ) {
-        val mapTex = mapPixmapRenderer.getOrRebuildTexture(state, highContrastBorders)
+        val mapTex = mapPixmapRenderer.getOrRebuildTexture(state, highContrastBorders, mapLayout)
         val topo = RealmMapCatalog.topology(state.scale)
         val isDense = state.scale == CampaignScale.GRAND_REALM
         val medallionR = if (isDense) 19f else 23f
@@ -96,10 +104,32 @@ class CampaignMapRenderer(
             }
         }
 
-        // 1. Unified sculpted island Pixmap
+        // 0. Seamless full-viewport sapphire medieval ocean + nautical waves
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        shapes.color = oceanDeepColor
+        shapes.rect(leftX, bottomY, worldW, worldH)
+        shapes.color = oceanWaveColor
+        val startY = (bottomY.toInt() / 28) * 28
+        val endY = (bottomY + worldH).toInt()
+        val startX = (leftX.toInt() / 88) * 88 - 88
+        val endX = (leftX + worldW).toInt() + 24
+        var wy = startY
+        while (wy < endY) {
+            val offset = ((wy * 17) and 63)
+            var wx = startX + offset
+            while (wx < endX) {
+                shapes.rect(wx.toFloat(), wy.toFloat(), 22f, 2f)
+                wx += 88
+            }
+            wy += 28
+        }
+        shapes.end()
+
+        // 1. Unified sculpted island Pixmap composited cleanly into mapArea
         batch.begin()
         batch.color = Color.WHITE
-        batch.draw(mapTex, 0f, 0f, RealmMapPixmapRenderer.WIDTH.toFloat(), RealmMapPixmapRenderer.HEIGHT.toFloat())
+        val area = mapLayout.mapArea
+        batch.draw(mapTex, area.x, area.y, area.w, area.h)
         batch.end()
 
         // 2. Selection halos, valid neighbor rings, medallion backgrounds, and drag-to-march arrow
@@ -109,8 +139,8 @@ class CampaignMapRenderer(
         for (i in topo.nodes.indices) {
             val node = topo.nodes[i]
             val shire = state.shires.getValue(node.id)
-            val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
-            val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val cx = mapLayout.mapToWorldX(node.centerX)
+            val cy = mapLayout.mapToWorldY(node.centerY)
             val owner = shire.owner
             val ownerCol = if (owner != null) (houseColors[owner] ?: neutralRing) else neutralRing
 
@@ -133,10 +163,10 @@ class CampaignMapRenderer(
         if (marchOriginShireId != null && marchTargetShireId != null) {
             val from = topo.node(marchOriginShireId)
             val to = topo.node(marchTargetShireId)
-            val fx = RealmMapPixmapRenderer.mapToWorldX(from.centerX)
-            val fy = RealmMapPixmapRenderer.mapToWorldY(from.centerY)
-            val tx = RealmMapPixmapRenderer.mapToWorldX(to.centerX)
-            val ty = RealmMapPixmapRenderer.mapToWorldY(to.centerY)
+            val fx = mapLayout.mapToWorldX(from.centerX)
+            val fy = mapLayout.mapToWorldY(from.centerY)
+            val tx = mapLayout.mapToWorldX(to.centerX)
+            val ty = mapLayout.mapToWorldY(to.centerY)
 
             val arrowColor = when (marchPreview?.oddsLabel) {
                 BattleOddsLabel.FAVORED -> GameUiPalette.ACCENT_SUCCESS
@@ -163,8 +193,8 @@ class CampaignMapRenderer(
         for (i in topo.nodes.indices) {
             val node = topo.nodes[i]
             val shire = state.shires.getValue(node.id)
-            val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
-            val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val cx = mapLayout.mapToWorldX(node.centerX)
+            val cy = mapLayout.mapToWorldY(node.centerY)
             val owner = shire.owner
             val bob = if (node.id == selectedShireId) sin(pulseTime * 4f) * 1.5f else 0f
 
@@ -199,8 +229,8 @@ class CampaignMapRenderer(
         for (i in topo.nodes.indices) {
             val node = topo.nodes[i]
             val shire = state.shires.getValue(node.id)
-            val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
-            val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val cx = mapLayout.mapToWorldX(node.centerX)
+            val cy = mapLayout.mapToWorldY(node.centerY)
             val owner = shire.owner
 
             // Name pill below medallion
@@ -260,8 +290,8 @@ class CampaignMapRenderer(
         for (i in topo.nodes.indices) {
             val node = topo.nodes[i]
             val shire = state.shires.getValue(node.id)
-            val cx = RealmMapPixmapRenderer.mapToWorldX(node.centerX)
-            val cy = RealmMapPixmapRenderer.mapToWorldY(node.centerY)
+            val cx = mapLayout.mapToWorldX(node.centerX)
+            val cy = mapLayout.mapToWorldY(node.centerY)
             val countStr = "${shire.garrison.totalUnits}"
 
             GameUiPrimitives.drawCenteredText(
@@ -311,8 +341,12 @@ class CampaignMapRenderer(
         // 6. Live Drag-to-March preview pill
         if (marchOriginShireId != null && marchTargetShireId != null && marchPreview != null) {
             val to = topo.node(marchTargetShireId)
-            val tx = RealmMapPixmapRenderer.mapToWorldX(to.centerX).coerceIn(165f, 795f)
-            val ty = (RealmMapPixmapRenderer.mapToWorldY(to.centerY) + 52f).coerceIn(150f, 440f)
+            val minPillX = area.x + 146f
+            val maxPillX = (area.right - 146f).coerceAtLeast(minPillX)
+            val minPillY = area.y + 24f
+            val maxPillY = (area.top - 24f).coerceAtLeast(minPillY)
+            val tx = mapLayout.mapToWorldX(to.centerX).coerceIn(minPillX, maxPillX)
+            val ty = (mapLayout.mapToWorldY(to.centerY) + 52f).coerceIn(minPillY, maxPillY)
             val cue = CampaignEngine.attackMinigameFor(state, marchOriginShireId, marchTargetShireId)
             GameUiPrimitives.enableAlphaBlend()
             shapes.begin(ShapeRenderer.ShapeType.Filled)

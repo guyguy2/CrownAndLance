@@ -65,6 +65,7 @@ import com.happypuppy.crownandlance.ui.HudAction
 import com.happypuppy.crownandlance.ui.NavigationResult
 import com.happypuppy.crownandlance.ui.NavigationState
 import com.happypuppy.crownandlance.ui.PendingBattlePrompt
+import com.happypuppy.crownandlance.ui.RealmMapLayout
 import com.happypuppy.crownandlance.ui.StartupSplashController
 import com.happypuppy.crownandlance.ui.UiTypography
 import com.happypuppy.crownandlance.ui.VignetteLayoutCalculator
@@ -127,6 +128,8 @@ class CrownAndLanceGdxGame(
     private var lastLayoutSafeT = Float.NaN
     private var lastLayoutSafeR = Float.NaN
     private var lastLayoutSafeB = Float.NaN
+    private var cachedRealmMapLayout: RealmMapLayout =
+        VignetteLayoutCalculator.computeRealmMap(0f, 0f, WORLD_W, WORLD_H, SafeInsets())
 
     private var cachedBattlePreview: BattlePreview? = null
     private var lastPreviewCampaign: CampaignState? = null
@@ -316,7 +319,7 @@ class CrownAndLanceGdxGame(
                 when (phase) {
                     GamePhase.REALM_MAP -> if (curCampaign != null) {
                         val prevSelected = selectedShireId
-                        inputController.onMapTouchDown(pointer, wx, wy, curCampaign) { shireId ->
+                        inputController.onMapTouchDown(pointer, wx, wy, curCampaign, cachedRealmMapLayout) { shireId ->
                             val topo = RealmMapCatalog.topology(curCampaign.scale)
                             val prevShire = prevSelected?.let { curCampaign.shires[it] }
                             val tappedShire = curCampaign.shires[shireId]
@@ -431,7 +434,7 @@ class CrownAndLanceGdxGame(
                 val wx = touchWorld.x
                 val wy = touchWorld.y
                 when (phase) {
-                    GamePhase.REALM_MAP -> campaign?.let { inputController.onMapTouchDragged(pointer, wx, wy, it) }
+                    GamePhase.REALM_MAP -> campaign?.let { inputController.onMapTouchDragged(pointer, wx, wy, it, cachedRealmMapLayout) }
                     GamePhase.VIGNETTE_JOUST -> joustEngine?.let { inputController.onJoustTouchDragged(pointer, wx, wy, it) }
                     GamePhase.VIGNETTE_RAID -> raidEngine?.let { re ->
                         inputController.onRaidTouchDragged(pointer, wx, wy, re) { parried, attacked ->
@@ -591,6 +594,7 @@ class CrownAndLanceGdxGame(
                         batch, shapes, font, state, selectedShireId,
                         origin, target,
                         preview, settings.highContrastBorders, pulseTime,
+                        cachedRealmMapLayout, leftX, bottomY, worldW, worldH,
                     )
                 }
             }
@@ -1668,6 +1672,8 @@ class CrownAndLanceGdxGame(
         val al = VignetteLayoutCalculator.computeArchery(leftX, bottomY, worldW, worldH, safe)
         archeryDrawFireRect.set(al.drawFireBtn)
         archeryAimBox.set(al.aimBox)
+
+        cachedRealmMapLayout = VignetteLayoutCalculator.computeRealmMap(leftX, bottomY, worldW, worldH, safe)
     }
 
     companion object {

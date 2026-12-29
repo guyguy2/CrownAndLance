@@ -244,6 +244,71 @@ class GameFlowAndLayoutTest {
     }
 
     @Test
+    fun realmMapLayoutAdaptsCleanlyAcrossPhone20By9Phone16By9AndIpad4By3() {
+        data class ViewportCase(
+            val name: String,
+            val leftX: Float,
+            val bottomY: Float,
+            val worldW: Float,
+            val worldH: Float,
+            val safe: SafeInsets,
+            val expectDualSide: Boolean,
+            val minMapH: Float,
+        )
+
+        val cases = listOf(
+            ViewportCase("Pixel10_20x9", -126f, 0f, 1212f, 540f, SafeInsets(48f, 8f, 12f, 24f), true, 490f),
+            ViewportCase("iPhone_19_5x9", -105f, 0f, 1170f, 540f, SafeInsets(56f, 8f, 56f, 24f), true, 490f),
+            ViewportCase("Phone_16x9_Clean", 0f, 0f, 960f, 540f, SafeInsets(), false, 380f),
+            ViewportCase("Phone_16x9_HeavySafe", 0f, 0f, 960f, 540f, SafeInsets(48f, 12f, 48f, 64f), false, 320f),
+            ViewportCase("iPad_4x3", 0f, -90f, 960f, 720f, SafeInsets(12f, 20f, 12f, 24f), false, 530f),
+        )
+
+        for (tc in cases) {
+            val ml = VignetteLayoutCalculator.computeRealmMap(tc.leftX, tc.bottomY, tc.worldW, tc.worldH, tc.safe)
+            assertEquals("${tc.name} dual-side mode", tc.expectDualSide, ml.isDualSide)
+            assertTrue("${tc.name} mapArea.h ${ml.mapArea.h} < ${tc.minMapH}", ml.mapArea.h >= tc.minMapH)
+
+            val allButtons = listOf(
+                ml.helpBtn, ml.pauseBtn,
+                ml.musterBtn, ml.joustBtn, ml.raidBtn, ml.archeryBtn, ml.endTurnBtn,
+                ml.inspectCtaBtn,
+            )
+            assertControlsValid("RealmMapButtons(${tc.name})", allButtons, tc.leftX, tc.bottomY, tc.worldW, tc.worldH, tc.safe)
+
+            // Cards and mapArea stay strictly inside safe insets and never overlap each other
+            assertInsideSafe("${tc.name}.headerCard", ml.headerCard, tc.leftX, tc.bottomY, tc.worldW, tc.worldH, tc.safe)
+            assertInsideSafe("${tc.name}.inspectCard", ml.inspectCard, tc.leftX, tc.bottomY, tc.worldW, tc.worldH, tc.safe)
+            assertInsideSafe("${tc.name}.mapArea", ml.mapArea, tc.leftX, tc.bottomY, tc.worldW, tc.worldH, tc.safe)
+            assertFalse("${tc.name} header overlaps inspect", ml.headerCard.overlaps(ml.inspectCard))
+            assertFalse("${tc.name} header overlaps mapArea", ml.headerCard.overlaps(ml.mapArea))
+            assertFalse("${tc.name} inspect overlaps mapArea", ml.inspectCard.overlaps(ml.mapArea))
+            for (btn in listOf(ml.helpBtn, ml.pauseBtn, ml.musterBtn, ml.joustBtn, ml.raidBtn, ml.archeryBtn, ml.endTurnBtn)) {
+                assertFalse("${tc.name} right dock btn overlaps mapArea", btn.overlaps(ml.mapArea))
+                assertFalse("${tc.name} right dock btn overlaps headerCard", btn.overlaps(ml.headerCard))
+                assertFalse("${tc.name} right dock btn overlaps inspectCard", btn.overlaps(ml.inspectCard))
+            }
+
+            // Right dock vertical gaps >= 8u
+            assertTrue("${tc.name} help-muster gap", ml.helpBtn.y - ml.musterBtn.top >= CrownUiControls.MIN_GAP - 0.01f)
+            assertTrue("${tc.name} muster-joust gap", ml.musterBtn.y - ml.joustBtn.top >= CrownUiControls.MIN_GAP - 0.01f)
+            assertTrue("${tc.name} joust-raid gap", ml.joustBtn.y - ml.raidBtn.top >= CrownUiControls.MIN_GAP - 0.01f)
+            assertTrue("${tc.name} raid-archery gap", ml.raidBtn.y - ml.archeryBtn.top >= CrownUiControls.MIN_GAP - 0.01f)
+            assertTrue("${tc.name} archery-endTurn gap", ml.archeryBtn.y - ml.endTurnBtn.top >= CrownUiControls.MIN_GAP - 0.01f)
+
+            // Every Quick Crown and Grand Realm shire center stays comfortably inside mapArea
+            for (scale in CampaignScale.entries) {
+                for (node in RealmMapCatalog.topology(scale).nodes) {
+                    val cx = ml.mapToWorldX(node.centerX)
+                    val cy = ml.mapToWorldY(node.centerY)
+                    assertTrue("${tc.name} $scale node ${node.name} X inside mapArea", cx >= ml.mapArea.x + 28f && cx <= ml.mapArea.right - 28f)
+                    assertTrue("${tc.name} $scale node ${node.name} Y inside mapArea", cy >= ml.mapArea.y + 34f && cy <= ml.mapArea.top - 34f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun touchTargetFloorMeets48dpPhysicalMinimumOn411dpPhone() {
         // Pixel_10 landscape height = 411dp mapped onto 540 virtual world units
         val dpPerWorldUnit = 411f / 540f

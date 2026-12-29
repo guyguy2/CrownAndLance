@@ -63,6 +63,26 @@ data class SettingsModalLayout(
     val resetBtn: ControlBounds,
 )
 
+data class RealmMapLayout(
+    val isDualSide: Boolean,
+    val mapArea: ControlBounds,
+    val nodeBounds: ControlBounds,
+    val headerCard: ControlBounds,
+    val inspectCard: ControlBounds,
+    val inspectCtaBtn: ControlBounds,
+    val helpBtn: ControlBounds,
+    val pauseBtn: ControlBounds,
+    val musterBtn: ControlBounds,
+    val joustBtn: ControlBounds,
+    val raidBtn: ControlBounds,
+    val archeryBtn: ControlBounds,
+    val endTurnBtn: ControlBounds,
+    val statusBanner: ControlBounds,
+) {
+    fun mapToWorldX(nx: Float): Float = nodeBounds.x + nx * nodeBounds.w
+    fun mapToWorldY(ny: Float): Float = nodeBounds.y + ny * nodeBounds.h
+}
+
 /**
  * Pure-Kotlin safe-area-aware layout calculator for all vignette controls and the Settings modal.
  * Guarantees >= 64 world units (>= 48.7dp on 411dp-tall landscape phones) on every interactive
@@ -70,6 +90,7 @@ data class SettingsModalLayout(
  */
 object VignetteLayoutCalculator {
     const val MIN_TARGET = CrownUiControls.MIN_TOUCH_TARGET
+    const val DUAL_SIDE_MIN_USABLE_WIDTH = 1040f
     private const val MIN_EDGE_X = 12f
     private const val MIN_EDGE_Y = 8f
 
@@ -340,5 +361,141 @@ object VignetteLayoutCalculator {
             toggles = toggles,
             resetBtn = resetBtn,
         )
+    }
+
+    /**
+     * Adaptive Realm Map layout:
+     * - Wide phones (usable width >= 1040u, e.g. 19.5:9 / 20:9): dual-side docks (Lord + Shire Inspector
+     *   on the left, Help/Pause + 5 turn actions on the right) with a full-height unobstructed center map.
+     * - Narrower aspect ratios (16:9 phones and 4:3 iPads): right action dock + slim top bar + single
+     *   bottom shire strip so 18-shire Grand Realm retains generous horizontal spacing.
+     */
+    fun computeRealmMap(
+        leftX: Float,
+        bottomY: Float,
+        worldW: Float,
+        worldH: Float,
+        safe: SafeInsets,
+    ): RealmMapLayout {
+        val minX = safeMinX(leftX, safe)
+        val maxX = safeMaxX(leftX, worldW, safe)
+        val minY = safeMinY(bottomY, safe)
+        val maxY = safeMaxY(bottomY, worldH, safe)
+        val usableW = (maxX - minX).coerceAtLeast(640f)
+        val usableH = (maxY - minY).coerceAtLeast(380f)
+        val isDualSide = usableW >= DUAL_SIDE_MIN_USABLE_WIDTH
+
+        // Right Action Dock (shared across all devices)
+        val rightDockW = if (isDualSide) 164f else 156f
+        val rightDockX = maxX - rightDockW
+        val utilGap = CrownUiControls.MIN_GAP
+        val utilW = (rightDockW - utilGap) * 0.5f
+        val utilH = CrownUiControls.TOP_HUD_ICON_SIZE
+        val utilY = maxY - utilH
+        val helpBtn = ControlBounds(rightDockX, utilY, utilW, utilH)
+        val pauseBtn = ControlBounds(rightDockX + utilW + utilGap, utilY, utilW, utilH)
+
+        val btnH = MIN_TARGET
+        val stackAvailH = (utilY - 10f - minY).coerceAtLeast(btnH * 5f + 32f)
+        val rem = (stackAvailH - btnH * 5f).coerceAtLeast(32f)
+        val actionGap = ((rem - 4f) / 4f).coerceIn(8f, 14f)
+        val endTurnGap = (actionGap + 4f).coerceAtMost(rem - 3f * actionGap).coerceAtLeast(8f)
+
+        val endTurnBtn = ControlBounds(rightDockX, minY, rightDockW, btnH)
+        val archeryBtn = ControlBounds(rightDockX, endTurnBtn.top + endTurnGap, rightDockW, btnH)
+        val raidBtn = ControlBounds(rightDockX, archeryBtn.top + actionGap, rightDockW, btnH)
+        val joustBtn = ControlBounds(rightDockX, raidBtn.top + actionGap, rightDockW, btnH)
+        val musterBtn = ControlBounds(rightDockX, joustBtn.top + actionGap, rightDockW, btnH)
+
+        if (isDualSide) {
+            val leftDockW = 224f
+            val leftDockX = minX
+            val headerH = 128f
+            val headerCard = ControlBounds(leftDockX, maxY - headerH, leftDockW, headerH)
+            val inspectH = 220f.coerceAtMost((headerCard.y - minY - 12f).coerceAtLeast(180f))
+            val inspectCard = ControlBounds(leftDockX, minY, leftDockW, inspectH)
+            val ctaPad = 10f
+            val inspectCtaBtn = ControlBounds(
+                inspectCard.x + ctaPad,
+                inspectCard.y + ctaPad,
+                leftDockW - ctaPad * 2f,
+                MIN_TARGET,
+            )
+
+            val mapGap = 10f
+            val mapX = leftDockX + leftDockW + mapGap
+            val mapRight = rightDockX - mapGap
+            val mapArea = ControlBounds(mapX, minY, (mapRight - mapX).coerceAtLeast(360f), usableH)
+            val padX = 12f
+            val padY = 14f
+            val nodeBounds = ControlBounds(
+                mapArea.x + padX,
+                mapArea.y + padY,
+                (mapArea.w - padX * 2f).coerceAtLeast(300f),
+                (mapArea.h - padY * 2f).coerceAtLeast(200f),
+            )
+            val bannerW = (mapArea.w - 40f).coerceIn(280f, 520f)
+            val statusBanner = ControlBounds(mapArea.centerX - bannerW * 0.5f, maxY - 38f, bannerW, 34f)
+
+            return RealmMapLayout(
+                isDualSide = true,
+                mapArea = mapArea,
+                nodeBounds = nodeBounds,
+                headerCard = headerCard,
+                inspectCard = inspectCard,
+                inspectCtaBtn = inspectCtaBtn,
+                helpBtn = helpBtn,
+                pauseBtn = pauseBtn,
+                musterBtn = musterBtn,
+                joustBtn = joustBtn,
+                raidBtn = raidBtn,
+                archeryBtn = archeryBtn,
+                endTurnBtn = endTurnBtn,
+                statusBanner = statusBanner,
+            )
+        } else {
+            val contentLeft = minX
+            val contentRight = rightDockX - 10f
+            val contentW = (contentRight - contentLeft).coerceAtLeast(360f)
+
+            val headerH = 54f
+            val headerCard = ControlBounds(contentLeft, maxY - headerH, contentW, headerH)
+
+            val inspectH = MIN_TARGET
+            val inspectCard = ControlBounds(contentLeft, minY, contentW, inspectH)
+            val ctaW = 224f.coerceAtMost(contentW * 0.36f)
+            val inspectCtaBtn = ControlBounds(inspectCard.right - ctaW, inspectCard.y, ctaW, MIN_TARGET)
+
+            val mapY = inspectCard.top + 8f
+            val mapTop = headerCard.y - 8f
+            val mapArea = ControlBounds(contentLeft, mapY, contentW, (mapTop - mapY).coerceAtLeast(220f))
+            val padX = 12f
+            val padY = 10f
+            val nodeBounds = ControlBounds(
+                mapArea.x + padX,
+                mapArea.y + padY,
+                (mapArea.w - padX * 2f).coerceAtLeast(300f),
+                (mapArea.h - padY * 2f).coerceAtLeast(180f),
+            )
+            val bannerW = (contentW - 40f).coerceIn(280f, 520f)
+            val statusBanner = ControlBounds(mapArea.centerX - bannerW * 0.5f, headerCard.y - 40f, bannerW, 34f)
+
+            return RealmMapLayout(
+                isDualSide = false,
+                mapArea = mapArea,
+                nodeBounds = nodeBounds,
+                headerCard = headerCard,
+                inspectCard = inspectCard,
+                inspectCtaBtn = inspectCtaBtn,
+                helpBtn = helpBtn,
+                pauseBtn = pauseBtn,
+                musterBtn = musterBtn,
+                joustBtn = joustBtn,
+                raidBtn = raidBtn,
+                archeryBtn = archeryBtn,
+                endTurnBtn = endTurnBtn,
+                statusBanner = statusBanner,
+            )
+        }
     }
 }

@@ -13,21 +13,26 @@ import com.happypuppy.crownandlance.sim.RealmTopology
 import com.happypuppy.crownandlance.sim.Season
 import com.happypuppy.crownandlance.sim.ShireNode
 import com.happypuppy.crownandlance.sim.ShireTerrain
+import com.happypuppy.crownandlance.ui.ControlBounds
+import com.happypuppy.crownandlance.ui.RealmMapLayout
 import java.util.EnumMap
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Generates a cohesive 16-bit island map Pixmap of Eldermere (960x540) once per
- * campaign/season/ownership/contrast change. Uses a smooth metaball landmass + Voronoi
- * territory fill so shires form ONE unified island with crisp coastal contours, clear
- * territory borders, and bold solid roads/bridges instead of disconnected floating hexes.
+ * Generates a cohesive 16-bit island map Pixmap of Eldermere once per
+ * campaign/season/ownership/contrast/viewport change. Uses a smooth metaball landmass + Voronoi
+ * territory fill on a transparent sea layer (composited over a full-viewport ocean backdrop)
+ * so shires form ONE unified island with crisp coastal contours and zero viewport edge seams.
  */
 class RealmMapPixmapRenderer {
     private var pixmap: Pixmap? = null
     private var texture: Texture? = null
     private var cachedSignature: Long = Long.MIN_VALUE
+    private var pixmapW: Int = 0
+    private var pixmapH: Int = 0
 
     private val houseColors = EnumMap<HouseId, Color>(HouseId::class.java).apply {
         HouseId.entries.forEach { put(it, Color.valueOf(it.colorHex)) }
@@ -40,7 +45,7 @@ class RealmMapPixmapRenderer {
     private val nodeBorderR = FloatArray(20)
     private val nodeBorderG = FloatArray(20)
     private val nodeBorderB = FloatArray(20)
-    private val ownerCell = IntArray((WIDTH / PIXEL_STEP) * (HEIGHT / PIXEL_STEP))
+    private var ownerCell = IntArray((MAX_WIDTH / PIXEL_STEP) * (MAX_HEIGHT / PIXEL_STEP))
 
     private var baseR = 0f
     private var baseG = 0f
@@ -49,10 +54,16 @@ class RealmMapPixmapRenderer {
     internal val hasCachedSignature: Boolean
         get() = cachedSignature != Long.MIN_VALUE
 
-    fun getOrRebuildTexture(state: CampaignState, highContrastBorders: Boolean): Texture {
-        val sig = computeSignature(state, highContrastBorders)
-        if (sig != cachedSignature || texture == null) {
-            rebuild(state, highContrastBorders)
+    fun getOrRebuildTexture(
+        state: CampaignState,
+        highContrastBorders: Boolean,
+        mapLayout: RealmMapLayout,
+    ): Texture {
+        val targetW = quantizeDim(mapLayout.mapArea.w, MIN_WIDTH, MAX_WIDTH)
+        val targetH = quantizeDim(mapLayout.mapArea.h, MIN_HEIGHT, MAX_HEIGHT)
+        val sig = computeMapSignature(state, highContrastBorders, targetW, targetH)
+        if (sig != cachedSignature || texture == null || targetW != pixmapW || targetH != pixmapH) {
+            rebuild(state, highContrastBorders, mapLayout.mapArea, mapLayout.nodeBounds, targetW, targetH)
             cachedSignature = sig
         }
         return texture!!
@@ -67,17 +78,43 @@ class RealmMapPixmapRenderer {
     internal fun computeSignature(state: CampaignState, highContrastBorders: Boolean): Long =
         computeMapSignature(state, highContrastBorders)
 
-    private fun rebuild(state: CampaignState, highContrastBorders: Boolean) {
-        val pm = pixmap ?: Pixmap(WIDTH, HEIGHT, Pixmap.Format.RGBA8888).also { pixmap = it }
+    private fun rebuild(
+        state: CampaignState,
+        highContrastBorders: Boolean,
+        mapArea: ControlBounds,
+        nodeBounds: ControlBounds,
+        targetW: Int,
+        targetH: Int,
+    ) {
+        if (pixmap == null || pixmapW != targetW || pixmapH != targetH) {
+            texture?.dispose()
+            texture = null
+            pixmap?.dispose()
+            pixmap = Pixmap(targetW, targetH, Pixmap.Format.RGBA8888)
+            pixmapW = targetW
+            pixmapH = targetH
+            val neededCells = (targetW / PIXEL_STEP) * (targetH / PIXEL_STEP)
+            if (ownerCell.size < neededCells) {
+                ownerCell = IntArray(neededCells)
+            }
+        }
+        val pm = pixmap!!
         val topo = RealmMapCatalog.topology(state.scale)
         val nodes = topo.nodes
         val count = nodes.size
 
+        val scaleX = targetW / mapArea.w.coerceAtLeast(1f)
+        val scaleY = targetH / mapArea.h.coerceAtLeast(1f)
+        val nodeOffsetX = (nodeBounds.x - mapArea.x) * scaleX
+        val nodeSpanW = nodeBounds.w * scaleX
+        val nodeOffsetBottom = (nodeBounds.y - mapArea.y) * scaleY
+        val nodeSpanH = nodeBounds.h * scaleY
+
         // Precompute node pixel centers and blended territory colors
         for (i in 0 until count) {
             val node = nodes[i]
-            nodePxX[i] = toPxX(node.centerX).toFloat()
-            nodePxY[i] = toPxY(node.centerY).toFloat()
+            nodePxX[i] = nodeOffsetX + node.centerX * nodeSpanW
+            nodePxY[i] = targetH - (nodeOffsetBottom + node.centerY * nodeSpanH)
             updateBaseTerrainRgb(node.terrain, state.season)
             val owner = state.shires[node.id]?.owner
             val ownerColor = if (owner != null) houseColors[owner] else null
@@ -98,22 +135,17 @@ class RealmMapPixmapRenderer {
             }
         }
 
-        // 1. Deep sapphire medieval ocean + subtle nautical wave texture
-        pm.setColor(0.039f, 0.082f, 0.165f, 1f) // #0A152A
+        // 1. Clear to transparent sea so the full-viewport ocean backdrop shows seamlessly
+        pm.blending = Pixmap.Blending.None
+        pm.setColor(0f, 0f, 0f, 0f)
         pm.fill()
-
-        pm.setColor(0.055f, 0.115f, 0.220f, 1f)
-        for (y in 20 until HEIGHT step 28) {
-            val offset = (y * 17) % 64
-            for (x in offset until WIDTH step 88) {
-                pm.fillRectangle(x, y, 22, 2)
-            }
-        }
+        pm.blending = Pixmap.Blending.SourceOver
 
         // 2. Unified sculpted island landmass (smooth metaball + Voronoi territory regions on 2x2 pixel grid)
-        val gw = WIDTH / PIXEL_STEP
-        val gh = HEIGHT / PIXEL_STEP
-        val sigma = if (state.scale == CampaignScale.QUICK_CROWN) 78f else 62f
+        val gw = targetW / PIXEL_STEP
+        val gh = targetH / PIXEL_STEP
+        val geoSpan = sqrt((nodeSpanW * nodeSpanH).coerceAtLeast(1f))
+        val sigma = geoSpan * (if (state.scale == CampaignScale.QUICK_CROWN) 0.164f else 0.132f)
         val invTwoSigmaSq = 1f / (2f * sigma * sigma)
         val landThreshold = if (state.scale == CampaignScale.QUICK_CROWN) 0.58f else 0.54f
         val beachThreshold = landThreshold - 0.055f
@@ -198,15 +230,15 @@ class RealmMapPixmapRenderer {
         }
 
         // 3. Subtle terrain relief accents placed away from center crests
-        for (node in nodes) {
-            drawTerrainAccent(pm, node, state.season)
+        for (i in 0 until count) {
+            drawTerrainAccent(pm, nodes[i], nodePxX[i].roundToInt(), nodePxY[i].roundToInt(), state.season)
         }
 
         // 4. Bold, unambiguous solid roads & bridges (drawn underneath shire medallions)
-        drawSolidRoads(pm, topo, state.season)
+        drawSolidRoads(pm, topo, state.season, nodeOffsetX, nodeSpanW, nodeOffsetBottom, nodeSpanH, targetH)
 
         // 5. Tasteful medieval compass rose in bottom-left sea corner
-        drawCompassRose(pm, 54, HEIGHT - 108)
+        drawCompassRose(pm, 34, targetH - 34)
 
         val data = PixmapTextureData(pm, null, false, false, true)
         val tex = texture
@@ -219,9 +251,7 @@ class RealmMapPixmapRenderer {
         }
     }
 
-    private fun drawTerrainAccent(pm: Pixmap, node: ShireNode, season: Season) {
-        val cx = toPxX(node.centerX)
-        val cy = toPxY(node.centerY)
+    private fun drawTerrainAccent(pm: Pixmap, node: ShireNode, cx: Int, cy: Int, season: Season) {
         when (node.terrain) {
             ShireTerrain.HIGHLAND -> {
                 pm.setColor(0.24f, 0.28f, 0.36f, 0.72f)
@@ -247,15 +277,24 @@ class RealmMapPixmapRenderer {
         }
     }
 
-    private fun drawSolidRoads(pm: Pixmap, topo: RealmTopology, season: Season) {
+    private fun drawSolidRoads(
+        pm: Pixmap,
+        topo: RealmTopology,
+        season: Season,
+        nodeOffsetX: Float,
+        nodeSpanW: Float,
+        nodeOffsetBottom: Float,
+        nodeSpanH: Float,
+        targetH: Int,
+    ) {
         for (e in topo.edges) {
             if (e.kind == EdgeKind.WINTER_ICE && season != Season.WINTER) continue
             val a = topo.node(e.a)
             val b = topo.node(e.b)
-            val x1 = toPxX(a.centerX)
-            val y1 = toPxY(a.centerY)
-            val x2 = toPxX(b.centerX)
-            val y2 = toPxY(b.centerY)
+            val x1 = (nodeOffsetX + a.centerX * nodeSpanW).roundToInt()
+            val y1 = (targetH - (nodeOffsetBottom + a.centerY * nodeSpanH)).roundToInt()
+            val x2 = (nodeOffsetX + b.centerX * nodeSpanW).roundToInt()
+            val y2 = (targetH - (nodeOffsetBottom + b.centerY * nodeSpanH)).roundToInt()
 
             // Dark casing underneath for razor-sharp contrast over any terrain color
             pm.setColor(0.05f, 0.08f, 0.14f, 0.90f)
@@ -354,24 +393,23 @@ class RealmMapPixmapRenderer {
         }
     }
 
-    private fun toPxX(nx: Float): Int = (MAP_LEFT + nx * MAP_W).toInt()
-
-    private fun toPxY(ny: Float): Int {
-        val worldY = MAP_BOTTOM + ny * MAP_H
-        return (HEIGHT - worldY).toInt()
-    }
-
     fun dispose() {
         texture?.dispose()
         texture = null
         pixmap?.dispose()
         pixmap = null
+        pixmapW = 0
+        pixmapH = 0
         cachedSignature = Long.MIN_VALUE
     }
 
     companion object {
         const val WIDTH = 960
         const val HEIGHT = 540
+        private const val MIN_WIDTH = 320
+        private const val MAX_WIDTH = 1024
+        private const val MIN_HEIGHT = 220
+        private const val MAX_HEIGHT = 680
         private const val PIXEL_STEP = 2
 
         const val MAP_LEFT = 56f
@@ -382,11 +420,23 @@ class RealmMapPixmapRenderer {
         fun mapToWorldX(nx: Float): Float = MAP_LEFT + nx * MAP_W
         fun mapToWorldY(ny: Float): Float = MAP_BOTTOM + ny * MAP_H
 
-        fun computeMapSignature(state: CampaignState, highContrastBorders: Boolean): Long {
+        private fun quantizeDim(raw: Float, minVal: Int, maxVal: Int): Int {
+            val clamped = raw.roundToInt().coerceIn(minVal, maxVal)
+            return ((clamped + 7) and 7.inv()).coerceIn(minVal, maxVal)
+        }
+
+        fun computeMapSignature(
+            state: CampaignState,
+            highContrastBorders: Boolean,
+            targetW: Int = WIDTH,
+            targetH: Int = HEIGHT,
+        ): Long {
             var h = 1469598103934665603L
             h = (h xor state.scale.ordinal.toLong()) * 1099511628211L
             h = (h xor state.season.ordinal.toLong()) * 1099511628211L
             h = (h xor if (highContrastBorders) 1L else 0L) * 1099511628211L
+            h = (h xor targetW.toLong()) * 1099511628211L
+            h = (h xor targetH.toLong()) * 1099511628211L
             val nodes = RealmMapCatalog.topology(state.scale).nodes
             for (i in nodes.indices) {
                 val id = nodes[i].id
